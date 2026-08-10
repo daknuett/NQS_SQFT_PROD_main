@@ -1,0 +1,154 @@
+# 02_01 -- FREE branch (lbd = 0). Vacuum, particle at rest, and particles of momentum k = 1, 2.
+#
+# Run from inside this directory: the rules reference ../lib, ../assets and ../workflow_common.
+#
+#     uv run snakemake -n      # dry run
+#     uv run snakemake -c1     # build (single-threaded; shared machine, see ../CLAUDE.md)
+#
+# Everything except the values below is shared -- see ../workflow_common/config.smk for the
+# wildcard grammar and the sampler settings, and ../workflow_common/rules_spectrum.smk for the
+# rules. This file is only the physics point and the two symmetry-knob grids.
+
+include: "../workflow_common/config.smk"
+
+# ---------------------------------------------------------------------------------------------
+# Physics point
+# ---------------------------------------------------------------------------------------------
+NDOF = 8
+BARE_MASS_HERE = BARE_MASS          # 0.0555556 = 1/18, the renormalized free mass
+LBD_HERE = LBD_FREE                 # 0.0
+
+# ---------------------------------------------------------------------------------------------
+# Ansatz
+# ---------------------------------------------------------------------------------------------
+# C8R4E: convolutional, real codomain (psi = exp(magn) cos(phase)), 8 broad layers of width 4,
+# with the learnable Gaussian ENVELOPE on the magnitude -- 701 parameters instead of 700.
+#
+#   psi = exp(magn(phi) - alpha_env * sum_i phi_i^2) * cos(phase(phi)),  alpha_env = softplus(a_env)
+#
+# The radial decay is structural rather than something `magn` alone has to supply. It is the
+# default here because it removes the seed-dependent warm-up -> excited-suppression handover
+# failures that forced every reference workflow to prune its seed list: 18/18 on the handover
+# grid vs 16/18 for the plain ansatz (02_I RESEARCH_LOG Sec. 138).
+#
+# ACTIVATION is `tanh`, NOT tanhshrink. The envelope's 18/18 was measured with plain tanh, on
+# purpose -- 02_I/exploration/23_env_handover.sh asks whether the envelope is a SUBSTITUTE for the
+# tanhshrink activation change, and the answer was yes. 02_L bundled both; that was a confound.
+MODEL_LAYOUT = "C8R4E"
+ACTIVATION = "tanh"
+# Initial alpha_env. Not identified by the flow -- from 0.1 it settles at 0.18-0.32, from 0.65 at
+# 0.39-0.66, and both handover cleanly. 0.1 rather than the matched isotropic mean(omega_n)/2 =
+# 0.653 so the result does not depend on starting at the known answer.
+ENVELOPE_INIT = 0.1
+
+# ---------------------------------------------------------------------------------------------
+# Sampler box and statistics
+# ---------------------------------------------------------------------------------------------
+N_SAMPLES = 500
+BOUNDARY = 10.0
+
+# All 12 seeds. The reference workflows each pruned a different subset after ansatz-dependent
+# handover failures; those exclusions were measured against the OLD ansatz, and a pruned list
+# silently biases the model average. Excluding the awkward seeds would also beg the question the
+# envelope is supposed to answer.
+SEEDS = list(range(1, 13))
+
+# ---------------------------------------------------------------------------------------------
+# ITE windows
+# ---------------------------------------------------------------------------------------------
+T_STOP = 16.0
+STEPS = 1600
+ES_T_STOP = 2.0
+ES_STEPS = 200
+
+# Warm-up handover. boundary 10.0, NOT the older 20.598: at 20.598 the warm-up's |H psi|^2
+# sampling puts most walkers far outside the region holding the state's probability and the TDVP
+# fit grows a halo there, which the ES stage inherits (02_I Sec. 70-71). The physical state has
+# r_rms 2.2 (vacuum) / 3.0 (massive), so r < 10 is 3-4 sigma.
+# t_stop 0.425 with 400 steps: with E_subtract = 0 the warm-up flow is dpsi/dtau = -H psi, so the
+# norm decays as e^{-E tau}; over the older 0.85 that is twice the dynamic range demanded of the fit.
+WARMUP_BOUNDARY = 10.0
+WARMUP_T_STOP = 0.425
+WARMUP_STEPS = 400
+
+# Scans run at a shorter window and one fixed seed -- they locate a selector, they do not measure
+# an energy, so they do not need the production statistics.
+SCAN_T_STOP = 8.0
+SCAN_STEPS = 800
+SCAN_SEED = 0xdeadbeef
+
+# ---------------------------------------------------------------------------------------------
+# Scan A -- site-parity alpha, which selects the particle at rest
+# ---------------------------------------------------------------------------------------------
+# <H_0> rises with alpha and then plateaus once the vacuum has been pushed above the one-particle
+# state; ALPHA_REST is a point on that plateau. Values are old-unit and rescaled by
+# SCALE = 1/sqrt(18), like every other energy-scale quantity.
+ALPHA_GRID = rescale([0.0, 0.9, 1.0, 1.1, 2.0, 3.0, 4.0])
+ALPHA_REST = round(4.0 * SCALE, 7)   # 0.942809
+
+# ---------------------------------------------------------------------------------------------
+# Scan B -- momentum malpha, which selects a particle of momentum k
+# ---------------------------------------------------------------------------------------------
+# THE GRIDS ARE HAND-TUNED FROM THE SCAN, not computed. The procedure, per mode k:
+#
+#   1. run `malpha_dependency` on the current grid;
+#   2. if NO level crossing is visible (<H_0> flat at the vacuum), widen the grid extent and
+#      re-run -- this is what the reference workflows never got past;
+#   3. once a crossing IS visible, refine: add points around it, and extend the grid maximum to
+#      3x the crossing value;
+#   4. set MALPHA_REST_BY_K[k] to that 3x point. It is the last point of the grid on purpose, so
+#      the scan shows directly what the production runs will sit on.
+#
+# The grid points below are the reference workflow's (03_01_momentum_projector), whose scan B DID
+# reach the crossing -- an earlier revision of this comment said the reference never got past step
+# 2, which was true of the grids on disk at the time but not of its final grids. They are
+# fractions s of the predicted crossing malpha*(k) = -2 omega_k, with omega_k = sqrt(m^2 +
+# 4 sin^2(pi k / 8)) (-1.6017 for k=1, -2.8674 for k=2), s = 0, .6, 1.1, 1.25, 1.4, 1.55, 1.7,
+# 1.85, 2.0, 2.3, 2.6. The dense cluster sits at s = 1.1-2.0 rather than on s = 1 because the
+# biased-Hamiltonian gap vanishes AT the crossing, so ITE relaxes slowest exactly there and at
+# finite tau = 8 the S-curve is smeared outward.
+#
+# Measured there (C8R4, scan seed, 8.0/800, <H_0>):
+#
+#   k=1: flat at 5.2222 out to -1.68, first rise at -1.7618 (5.239), plateau 6.0228 from -3.68 on.
+#        gap 0.8005 vs omega_1 = 0.80084.
+#   k=2: flat at 5.2222 out to -2.29, rise from -2.87, plateau 6.6557 from -4.44 on (the -4.0144
+#        leg fell back to the vacuum, 5.269 -- one unstable point inside the transition region).
+#        gap 1.4335 vs omega_2 = 1.43372.
+MALPHA_GRID_BY_K = {
+    1: [0.0, -0.961006, -1.7618443, -2.0020958, -2.2423473, -2.4825988, -2.7228503, -2.9631018,
+        -3.2033533, -3.6838563, -4.1643593, -8.1687],
+    2: [0.0, -1.7204651, -3.154186, -3.5843022, -4.0144185, -4.4445348, -4.874651, -5.3047673,
+        -5.7348836, -6.5951161, -7.4553486, -11.11125],
+}
+# Adopted from the reference: 3x the first stably-converged plateau point for k=1 (3 * -2.7229),
+# and 2.5x for k=2 (2.5 * -4.4445) -- at 3x the k=2 run diverges (SVD hits non-finite values), a
+# large-magnitude failure unrelated to the near-crossing instability, and 2.5x is the largest
+# multiplier confirmed to converge. Both are the last grid point, per step 4 above, and both were
+# measured to sit flat on the one-particle plateau (6.0234 / 6.6558).
+#
+# Caveat: measured on the OLD C8R4 ansatz with the reference's sampler settings, so the CROSSING
+# location should be re-read from this branch's own scan. The selector itself is 5x (k=1) / 3.9x
+# (k=2) past the crossing, deep in the plateau, so it is not sensitive to a small shift of it.
+MALPHA_REST_BY_K = {1: -8.1687, 2: -11.11125}
+KMODES = [1, 2]
+
+# Seeds left out of one state's model average, {(alpha, malpha, kmom): [seed, ...]}. See
+# state_seeds in ../workflow_common/rules_spectrum.smk -- this prunes the average and biases it.
+#
+# At rest: seed 7 has no main-ITE checkpoint at all (the rule failed and the cause was not captured
+# -- no rule here has a `log:` directive, so the script's stderr is not on disk); seed 8 has model
+# and sample spaces but no energy estimate, i.e. the extraction refused it. Which of the extraction
+# checks fired for seed 8 has not been diagnosed.
+SKIP_SEEDS = {
+    (str(ALPHA_REST), "0.0", "0"): [7, 8],
+}
+
+include: "../workflow_common/rules_spectrum.smk"
+
+# Default target. Must live here rather than in the included rule set: Snakemake 9 resolves the
+# default target only from the file it is invoked on.
+rule all:
+    input:
+        DELIVERABLE_TARGETS,
+        DIAGNOSTIC_TARGETS,
