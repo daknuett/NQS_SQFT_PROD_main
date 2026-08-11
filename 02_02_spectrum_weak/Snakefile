@@ -17,8 +17,8 @@ N_SAMPLES = 500
 BOUNDARY = 10.0
 SEEDS = list(range(1, 13))
 
-T_STOP = 14.0
-STEPS = 1400
+T_STOP = 20.0
+STEPS = 2000
 ES_T_STOP = 2.0
 ES_STEPS = 200
 
@@ -64,14 +64,15 @@ KMODES = [1, 2]
 # Seeds left out of one state's model average, {(alpha, malpha, kmom): [seed, ...]}. See
 # state_seeds in ../workflow_common/rules_spectrum.smk -- this prunes the average and biases it.
 #
-# At rest: seeds 1 and 4 have a model and sample spaces but no energy estimate. Both are refused by
-# the extraction's t_start check, and for the same reason: the k=1 admixture has not decayed by
-# t_stop = 14.0. Fitted excited amplitude gamma1 = 187 (seed 1) and 3.1e6 (seed 4), against 0.077
-# for seed 2, which passes. Their E0 agrees with the other ten to 2e-4 and both fits are good
-# (chi2/ndof 0.97 and 0.44), so this is a relaxation-time problem, not a wrong level.
-SKIP_SEEDS = {
-    (str(ALPHA_REST), "0.0", "0"): [1, 4],
-}
+# EMPTY at the current window, and here that is more than bookkeeping: the two seeds this used to
+# exclude are the reason the window moved. At t_stop = 14.0, at rest, seeds 1 and 4 had a model and
+# sample spaces but no energy estimate -- both refused by the extraction's t_start check, and both
+# for the same reason: the k=1 admixture had not decayed by 14.0. Fitted excited amplitude
+# gamma1 = 187 (seed 1) and 3.1e6 (seed 4), against 0.077 for seed 2, which passed; their E0 agreed
+# with the other ten to 2e-4 and both fits were good (chi2/ndof 0.97 and 0.44). That is a
+# relaxation-time problem, which is exactly what 20.0 buys, so they are attempted again rather than
+# excluded on the old measurement. Re-add whatever the new window still refuses, with its reason.
+SKIP_SEEDS = {}
 
 include: "../workflow_common/rules_spectrum.smk"
 

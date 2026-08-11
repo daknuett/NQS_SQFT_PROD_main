@@ -1,8 +1,5 @@
 # Root aggregator: the one-particle spectrum of all three theories in one figure and one file.
-#
-#     uv run snakemake -c1              # build everything, in dependency order
-#     uv run snakemake -c1 spectrum     # same thing (the default target)
-#
+
 # (b) DELIVERABLE. Each workflow extracts its own numbers and writes them to a small JSON; this
 # file only collects them. Nothing is re-fitted here.
 #
@@ -21,8 +18,6 @@ sys.path.insert(0, os.path.abspath("lib"))
 
 from renorm import BARE_MASS, BARE_MASS_STRONG, AINVSQUARED, LBD_FREE, LBD_WEAK, LBD_STRONG
 
-# Shared across every workflow. These MUST match the values in the workflow Snakefiles -- the root
-# has to name its inputs, and the inputs are path-encoded.
 NDOF = 8
 MODEL_LAYOUT = "C8R4E"
 N_SAMPLES = 500
@@ -37,17 +32,17 @@ def _results(bare_mass, lbd, t_stop, steps, name):
 # The three theories, in the order they appear in the spectrum figure.
 SPECTRUM_WORKFLOWS = {
     "02_01_spectrum_free": dict(label="free",
-                                results=_results(BARE_MASS, LBD_FREE, 16.0, 1600, "spectrum")),
+                                results=_results(BARE_MASS, LBD_FREE, 20.0, 2000, "spectrum")),
     "02_02_spectrum_weak": dict(label="weak",
-                                results=_results(BARE_MASS, LBD_WEAK, 14.0, 1400, "spectrum")),
+                                results=_results(BARE_MASS, LBD_WEAK, 20.0, 2000, "spectrum")),
     "02_03_spectrum_strong": dict(label="strong",
-                                  results=_results(BARE_MASS_STRONG, LBD_STRONG, 14.0, 1400,
+                                  results=_results(BARE_MASS_STRONG, LBD_STRONG, 20.0, 2000,
                                                    "spectrum")),
 }
 
 # The gap-fit cross-check: a second, independent route to the free-theory mass.
 GAP_WORKFLOW = "01_01_energy_gap_fits"
-GAP_RESULTS = _results(BARE_MASS, LBD_FREE, 16.0, 1600, "gap")
+GAP_RESULTS = _results(BARE_MASS, LBD_FREE, 20.0, 2000, "gap")
 
 WORKFLOWS = list(SPECTRUM_WORKFLOWS) + [GAP_WORKFLOW]
 

@@ -1,41 +1,11 @@
-# The spectrum rule set: vacuum, particle at rest, and particles of definite momentum.
-#
-# This is the merge of the reference workflows' 02 (site-parity) and 03 (momentum projector)
-# families. They were never really two pipelines: 03's scripts are 02's with `malpha`/`kmom`
-# threaded into every H(...) call, and a rest-frame state is the point malpha=0.0, kmom=0. So one
-# rule set covers both, and each theory is one workflow rather than two.
-#
-# Two selection knobs, both energy-scale couplings added to H:
-#
-#   alpha  (site parity)      psi(x) + psi(-x); a parity-odd state pays it, the vacuum does not,
-#                             so raising alpha pushes the vacuum up and leaves the one-particle
-#                             state at rest behind as the ground state of H + alpha P.
-#   malpha (momentum)         the real cosine projector Re P(p), p = 2 pi k / N. Its eigenvalue is
-#                             1/2 on the target |k| state and 0 on the vacuum, so a NEGATIVE
-#                             malpha lowers the target sector. The level crossing where <H_0>
-#                             jumps off the vacuum sits at malpha* = -2 (E_1p(p) - E_vac).
-#
-# Stages, in order: warm-up ITE (samples p_H = |H psi|^2, all couplings ramped on) -> excited
-# suppression -> main ITE (Born sampling p = |psi|^2, reweighted) -> per-seed analysis -> model
-# averaging over seeds -> spectrum.
-
-# The strong branch's warm-up needs different sampler settings; see WARMUP_SAMPLER_TACHYONIC in
-# config.smk. The discriminator is the SIGN of the bare mass, because that is what causes the
-# problem: m_b^2 < 0 is a double well, and a warm-up proposal tuned for a single well cannot move
-# walkers between its lobes. The two regexes are disjoint and together cover `bare_mass`.
 NONTACHYONIC = r"\d+\.?\d*"
 TACHYONIC = r"-\d+\.?\d*"
 
-# This workflow's one concrete point in parameter space, for the targets and the publication
-# figures (which take no wildcards).
 SCAN_POINT = (f"{NDOF}_{BARE_MASS_HERE}_{AINVSQUARED}_{LBD_HERE}/{MODEL_LAYOUT}"
               f"/{N_SAMPLES}_{BOUNDARY}")
 
 
-# ==============================================================================================
 # Targets
-# ==============================================================================================
-# The states this workflow reports: vacuum, particle at rest, and one per momentum mode.
 RESTFRAME_STATES = [(0.0, 0.0, 0), (ALPHA_REST, 0.0, 0)]
 MOMENTUM_STATES = [(0.0, MALPHA_REST_BY_K[k], k) for k in KMODES]
 SELECTED_STATES = RESTFRAME_STATES + MOMENTUM_STATES
@@ -51,7 +21,8 @@ def _selected(template, states=None, **extra):
 
 
 # Seeds to leave out of one selected state, as {(alpha, malpha, kmom): [seed, ...]} in the
-# workflow's Snakefile. A seed lands here when its leg produced no energy estimate at all -- the
+# workflow's Snakefile, with the three selectors as the STRINGS that appear in the path -- the
+# lookup below stringifies, so a float key silently never matches. A seed lands here when its leg produced no energy estimate at all -- the
 # extraction refused it, or its main ITE never finished -- so the per-seed targets cannot be built
 # and the model average cannot be assembled while it is on the input list.
 #
@@ -150,11 +121,13 @@ rule restframe:
 # theory to the target one (bare_mass from ramp_start_bare_mass, lbd and the interaction from 0)
 # so the target is approached gently rather than cold-started.
 #
-# The site-parity selector is the exception: it runs DOWNWARD, from 8x its target value to the
-# target. It is bounded, so it needs no gentle approach, and this is the only stage whose sampler
-# can still escape the one-sided trap -- so the even->odd crossing has to be driven to completion
-# here. See the comment on alphai in scripts/01_initial/01_initial_ITE.py for the measurements.
-# momentum_alpha is still ramped up from 0.
+# The two SYMMETRY SELECTORS are the exception, and neither of them is ramped up. Site parity runs
+# DOWNWARD, from 8x its target value to the target: it is bounded, so it needs no gentle approach,
+# and this is the only stage whose sampler can still escape the one-sided trap, so the even->odd
+# crossing has to be driven to completion here. The momentum projector is held at FULL strength from
+# step 0, adopted from the reference momentum workflows for the same reason (a selector that is
+# still weak early on does not select). See the comments on alphai and malphai in
+# scripts/01_initial/01_initial_ITE.py for the measurements and for the momentum-specific argument.
 #
 # The warm-up runs in its own sampler box (WARMUP_BOUNDARY), decoupled from the main run's
 # {boundary}: it samples |H psi|^2, whose tails reach further than the Born tails the main run

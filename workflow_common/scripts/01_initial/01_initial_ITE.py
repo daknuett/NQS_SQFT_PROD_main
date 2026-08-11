@@ -1,6 +1,5 @@
 import os
 
-# Shared machine: cap the thread pools before numpy/torch are imported (see CLAUDE.md).
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 
@@ -176,10 +175,21 @@ lambdai = lambda i: lbd * (i / steps)
 # Seed 6 is the weak case: better by 4x but still 5-30x worse than the rest at both exits.
 ALPHA_START_FACTOR = 8.0
 alphai = lambda i: alpha * (ALPHA_START_FACTOR - (ALPHA_START_FACTOR - 1) * i / steps)
-# malpha is still ramped UP from zero -- Re P(p) is equally bounded, so the boundedness argument
-# applies to it too, and the same trap reasoning probably does as well. Untested: the momentum legs
-# have not been exercised under either schedule.
-malphai = lambda i: malpha * (i / steps)
+# malpha is NOT ramped: full strength from step 0. Adopted from the reference momentum workflows
+# (03_0X_momentum_projector), whose warm-up records the same conclusion the alphai comment above
+# reaches for site parity -- ramping a BOUNDED symmetry penalty in from zero weakens convergence to
+# the target sector, because a penalty that is still too weak early on does not enforce it. Re P(p)
+# is bounded exactly as alpha*(1 + Pi) is, so it needs no gentle approach for the reason bare_mass,
+# lbd and beta do.
+#
+# For malpha there is a second, sharper reason not to start near zero. Re P(p) psi =
+# (1/L) sum_n cos(pn) psi(T_n x) vanishes IDENTICALLY on a translation-invariant psi, because
+# sum_n cos(2 pi k n / L) = 0 for k != 0 -- pointwise, not merely in expectation. The rest of the
+# ramp is driving the state toward the vacuum, which IS translation invariant, so a malpha still
+# near zero while that happens is the momentum analogue of the one-sided parity trap above: no
+# force at all on exactly the state the other couplings are producing. What saves this stage, as
+# with parity, is that it samples |H psi|^2, where the projector term feeds the sampling density.
+malphai = lambda i: malpha
 
 sample_space, phi02, e_locals, ars = restart_MCMC(betai(0), lambdai(0), bare_massi(0), alphai(0), malphai(0))
 print(f"RWR: restarted AR:{ars.mean(): .2%}, tau_phi0={tauint(phi02): .2e}, tau_EL={tauint(e_locals): .2e}") 
