@@ -20,7 +20,7 @@ LBD_HERE = LBD_FREE                 # 0.0
 # default here because it proved to be more stable
 # 
 # ACTIVATION is `tanh`, not tanhshrink, proved to be more stable.
- MODEL_LAYOUT = "C8R4E"
+MODEL_LAYOUT = "C8R4E"
 ACTIVATION = "tanh"
 # Initial prefactor of the envelope. 
 # Experiment shows that the result is independent of the initial value (but it must be positive).
