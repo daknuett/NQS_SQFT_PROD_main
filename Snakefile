@@ -53,8 +53,8 @@ wildcard_constraints:
 
 rule all:
     input:
-        "results/spectrum.json",
-        "plots_publication/spectrum.pdf",
+        "plots_publication/spectrum_gs.pdf",
+        "data_publication/spectrum.tex",
 
 
 # 01_01 reads ../02_01_spectrum_free's converged legs rather than recomputing them, so it cannot
@@ -72,9 +72,11 @@ rule build_workflow_results:
         _workflow_prereqs,
     output:
         "{wf}/data/{point}/results/{name}.json",
+    # `{sys.executable} -m snakemake` rather than `uv run snakemake`: the child then provably runs
+    # in the same environment as this workflow, and needs no `uv` on PATH.
     shell:
         "cd {wildcards.wf} && "
-        "uv run snakemake -c1 data/{wildcards.point}/results/{wildcards.name}.json"
+        "{sys.executable} -m snakemake -c1 data/{wildcards.point}/results/{wildcards.name}.json"
 
 
 # The rest-frame-only counterpart of `rule spectrum` below: vacuum energy and mass for the three
@@ -93,6 +95,27 @@ rule spectrum_restframe:
         plot = "plots_publication/spectrum_restframe.pdf",
     script:
         "scripts/spectrum_restframe.py"
+
+
+# The Gram-Schmidt counterpart of `rule spectrum`: the three spectra next to each other on one
+# axis, built from the levels the orthonormalized seeds resolved rather than from the model
+# average over them. Figure only -- the numbers stay in each workflow's own spectrum_gs JSON.
+rule spectrum_gs:
+    params:
+        mplstyle = os.path.abspath("assets/notes.mplstyle"),
+        labels = ["free", "weak", "strong"],
+    input:
+        spectra = [
+            "02_01_spectrum_free/" + _results(BARE_MASS, LBD_FREE, 20.0, 2000, "spectrum_gs"),
+            "02_02_spectrum_weak/" + _results(BARE_MASS, LBD_WEAK, 20.0, 2000, "spectrum_gs"),
+            "02_03_spectrum_strong/" + _results(BARE_MASS_STRONG, LBD_STRONG, 20.0, 2000,
+                                                "spectrum_gs"),
+        ],
+    output:
+        plot = "plots_publication/spectrum_gs.pdf",
+        table = "data_publication/spectrum.tex",
+    notebook:
+        "scripts/spectrum_gs.py.ipynb"
 
 
 rule spectrum:
