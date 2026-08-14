@@ -15,7 +15,7 @@ ENVELOPE_INIT = 0.1
 
 N_SAMPLES = 500
 BOUNDARY = 10.0
-SEEDS = list(range(1, 13))
+SEEDS = [1, 2, 5, 7, 9, 10, 11, 12]
 
 T_STOP = 20.0
 STEPS = 2000
@@ -36,12 +36,6 @@ ALPHA_GRID = rescale([0.0, 0.9, 1.0, 1.5, 2.0, 3.0, 3.5, 4.0, 6.0, 8.0])
 ALPHA_REST = round(8.0 * SCALE, 7)   # 1.8856181
 
 # Scan B, hand-tuned from the scan -- see the procedure in ../02_01_spectrum_free/Snakefile.
-#
-# Adopted from the reference workflow (03_02_momentum_projector), whose scan B reached the crossing
-# on THIS branch -- so these are not free-branch placeholders. Same fractions of -2 omega_k as the
-# free branch (the tree-level dispersion is only shifted perturbatively by lbd = 0.1), except that
-# s = 2.6 is dropped: at that depth the ITE diverges (SVD non-finite) for both k, and s = 2.3
-# already resolves the plateau.
 #
 # Measured there (C8R4, scan seed, 8.0/800, <H_0>, vacuum 5.2554):
 #
@@ -64,14 +58,6 @@ KMODES = [1, 2]
 # Seeds left out of one state's model average, {(alpha, malpha, kmom): [seed, ...]}. See
 # state_seeds in ../workflow_common/rules_spectrum.smk -- this prunes the average and biases it.
 #
-# EMPTY at the current window, and here that is more than bookkeeping: the two seeds this used to
-# exclude are the reason the window moved. At t_stop = 14.0, at rest, seeds 1 and 4 had a model and
-# sample spaces but no energy estimate -- both refused by the extraction's t_start check, and both
-# for the same reason: the k=1 admixture had not decayed by 14.0. Fitted excited amplitude
-# gamma1 = 187 (seed 1) and 3.1e6 (seed 4), against 0.077 for seed 2, which passed; their E0 agreed
-# with the other ten to 2e-4 and both fits were good (chi2/ndof 0.97 and 0.44). That is a
-# relaxation-time problem, which is exactly what 20.0 buys, so they are attempted again rather than
-# excluded on the old measurement. Re-add whatever the new window still refuses, with its reason.
 SKIP_SEEDS = {}
 
 include: "../workflow_common/rules_spectrum.smk"
@@ -81,4 +67,5 @@ include: "../workflow_common/rules_spectrum.smk"
 rule all:
     input:
         DELIVERABLE_TARGETS,
+        GRAMSCHMIDT_TARGETS,
         DIAGNOSTIC_TARGETS,

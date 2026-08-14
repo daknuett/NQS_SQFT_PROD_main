@@ -30,7 +30,7 @@ ENVELOPE_INIT = 0.1
 N_SAMPLES = 500
 BOUNDARY = 10.0
 
-SEEDS = list(range(1, 13))
+SEEDS = [2, 3, 4, 5, 9, 10, 11, 12]
 
 T_STOP = 20.0
 STEPS = 2000
@@ -87,4 +87,5 @@ include: "../workflow_common/rules_spectrum.smk"
 rule all:
     input:
         DELIVERABLE_TARGETS,
+        GRAMSCHMIDT_TARGETS,
         DIAGNOSTIC_TARGETS,

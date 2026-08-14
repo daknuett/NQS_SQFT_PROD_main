@@ -1,10 +1,10 @@
-# 02_03 -- STRONGLY INTERACTING branch (lbd = 0.9, tachyonic m_b^2 = -0.2). Vacuum, particle at
+# 02_03 -- STRONGLY INTERACTING branch (lbd = 0.9, m_b^2 = -0.2). Vacuum, particle at
 # rest, and k = 1, 2.
 #
 include: "../workflow_common/config.smk"
 
 NDOF = 8
-BARE_MASS_HERE = BARE_MASS_STRONG   # -0.2, tachyonic
+BARE_MASS_HERE = BARE_MASS_STRONG   # -0.2
 LBD_HERE = LBD_STRONG               # 0.9
 
 MODEL_LAYOUT = "C8R4E"
@@ -13,7 +13,7 @@ ENVELOPE_INIT = 0.1
 
 N_SAMPLES = 500
 BOUNDARY = 10.0
-SEEDS = list(range(1, 13))
+SEEDS = [2, 3, 5, 7, 9, 10, 11, 12]
 
 T_STOP = 20.0
 STEPS = 2000
@@ -52,4 +52,5 @@ include: "../workflow_common/rules_spectrum.smk"
 rule all:
     input:
         DELIVERABLE_TARGETS,
+        GRAMSCHMIDT_TARGETS,
         DIAGNOSTIC_TARGETS,

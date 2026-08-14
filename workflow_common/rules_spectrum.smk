@@ -58,6 +58,13 @@ DELIVERABLE_TARGETS = [
     "plots_publication/momentum_scan.pdf",
 ]
 
+# (b) the second route to the same spectrum: levels, degeneracies and the extra detected states
+# from the orthonormalized seeds rather than from a model average over them.
+GRAMSCHMIDT_TARGETS = [
+    f"data/{SCAN_POINT}/results/spectrum_gs_{T_STOP}_{STEPS}.json",
+    f"plots/{SCAN_POINT}/analysis/spectrum_gs_{T_STOP}_{STEPS}.pdf",
+]
+
 # (a) internal checks that a run went cleanly. Not deliverables.
 DIAGNOSTIC_TARGETS = (
     # the two scans, which are also how the selectors above were chosen
@@ -280,12 +287,17 @@ rule analysis_energy_systematicerror:
         kmom = lambda wc: wc.kmom,
         module_path = MODULE_PATH,
         mplstyle = MPLSTYLE,
+        **ansatz_params(),
     input:
         f"data/{POINT}/analysis/energy_estimates/e_{STAMP}.npy",
         f"data/{POINT}/manifold_error_traj/mfe_{STAMP}.npy",
         # [tau_start, tau_stop] of the plateau fit window, from analysis_energy. Appended last so
         # the notebook's existing positional reads of input[0] and input[1] are unaffected.
         f"data/{POINT}/analysis/fit_range/e_{STAMP}.npy",
+        # The state and the sample spaces the energy was extracted on: the systematic is
+        # <H^2> - <H>^2 with the *physical* H, evaluated on these.
+        f"data/{POINT}/models/model_{STAMP}.pt",
+        f"data/{POINT}/analysis/sample_spaces_{STAMP}.pt",
     output:
         f"plots/{POINT}/analysis/energy_systematic/e_{STAMP}.png",
         f"data/{POINT}/analysis/energy_estimates/esystematic_{STAMP}.npy",
@@ -438,6 +450,33 @@ rule model_clustering:
         "scripts/analysis/03_energy_clustering.py.ipynb"
 
 
+CLUSTERING_EXHAUSTION_THRESHOLD = globals().get("CLUSTERING_EXHAUSTION_THRESHOLD", 0.95)
+rule model_clustering_gramschmidt:
+    params:
+        module_path = MODULE_PATH,
+        mplstyle = MPLSTYLE,
+        seeds = CLUSTERING_SEEDS,
+        exhaustion_threshold = CLUSTERING_EXHAUSTION_THRESHOLD,
+        **ansatz_params(),
+    input:
+        models = expand("data/" + POINT.replace("{", "{{").replace("}", "}}")
+               + "/models/model_{{t_stop}}_{{steps}}_{seed}.pt",
+               seed=CLUSTERING_SEEDS),
+        samples = expand("data/" + POINT.replace("{", "{{").replace("}", "}}")
+               + "/analysis/sample_spaces_{{t_stop}}_{{steps}}_{seed}.pt",
+               seed=CLUSTERING_SEEDS),
+    output:
+        f"plots/{POINT}/analysis/energy_levels_gs/e_{{t_stop}}_{{steps}}.pdf",
+        # (n_levels, 4): energy, statistical error, systematic, degeneracy
+        f"data/{POINT}/analysis/energy_levels_gs/e_{{t_stop}}_{{steps}}.npy",
+        # (n_levels, 2, n_bootstrap): statistical bootstrap, systematic pseudo-bootstrap
+        f"data/{POINT}/analysis/energy_levels_gs_bootstraps/e_{{t_stop}}_{{steps}}.npy",
+        # (n_seeds, n_levels): overlap of each seed with each level
+        f"data/{POINT}/analysis/energy_levels_gs_overlaps/e_{{t_stop}}_{{steps}}.npy",
+    notebook:
+        "scripts/analysis/03_energy_clustering_gramschmidt.py.ipynb"
+
+
 def _state(alpha, malpha, kmom, kind):
     """Model-averaged energy (or its bootstraps) for one selected state, as a rule-input pattern."""
     sub = {"e": "energy_estimates_modelaveraged",
@@ -446,8 +485,6 @@ def _state(alpha, malpha, kmom, kind):
     return "data/" + point + f"/analysis/{sub}/e_" + "{t_stop}_{steps}.npy"
 
 
-# (b) DELIVERABLE: the one-particle spectrum of this theory -- vacuum, mass, and E(k) for each
-# momentum mode -- as a figure and as a machine-readable results file the root Snakefile collects.
 rule spectrum:
     params:
         module_path = MODULE_PATH,
@@ -469,10 +506,6 @@ rule spectrum:
         "scripts/analysis/04_spectrum.py.ipynb"
 
 
-# (b) DELIVERABLE, rest-frame only: the same thing with the momentum legs left out. The momentum
-# selectors are still being tuned, so `rule spectrum` above cannot be built in any branch; this is
-# the vacuum, the mass, and nothing else, which is buildable today. Same notebook -- it loops over
-# `kmodes`, so an empty list drops the momentum states everywhere including the figure.
 rule spectrum_restframe:
     params:
         module_path = MODULE_PATH,
@@ -494,9 +527,34 @@ rule spectrum_restframe:
         "scripts/analysis/04_spectrum.py.ipynb"
 
 
-# ==============================================================================================
-# (c) Publication figures -- one clean example per mechanism
-# ==============================================================================================
+def _state_gs(alpha, malpha, kmom, kind):
+    sub = {"e": "energy_levels_gs",
+           "bs": "energy_levels_gs_bootstraps"}[kind]
+    point = (PARAMS + f"/{alpha}_{malpha}_{kmom}_" + "{n_samples}_{boundary}")
+    return "data/" + point + f"/analysis/{sub}/e_" + "{t_stop}_{steps}.npy"
+
+
+rule spectrum_gs:
+    params:
+        module_path = MODULE_PATH,
+        mplstyle = MPLSTYLE,
+        kmodes = KMODES,
+    input:
+        e_vacuum = _state_gs(0.0, 0.0, 0, "e"),
+        e_rest = _state_gs(ALPHA_REST, 0.0, 0, "e"),
+        e_momentum = [_state_gs(0.0, MALPHA_REST_BY_K[k], k, "e") for k in KMODES],
+        bs_vacuum = _state_gs(0.0, 0.0, 0, "bs"),
+        bs_rest = _state_gs(ALPHA_REST, 0.0, 0, "bs"),
+        bs_momentum = [_state_gs(0.0, MALPHA_REST_BY_K[k], k, "bs") for k in KMODES],
+    output:
+        plot = f"plots/{SCAN}/analysis/spectrum_gs_{{t_stop}}_{{steps}}.pdf",
+        results = f"data/{SCAN}/results/spectrum_gs_{{t_stop}}_{{steps}}.json",
+        gap = f"data/{SCAN}/analysis/spectrum_gs_{{t_stop}}_{{steps}}.npy",
+        gap_bootstraps = f"data/{SCAN}/analysis/spectrum_gs_bootstraps_{{t_stop}}_{{steps}}.npy",
+    notebook:
+        "scripts/analysis/04_spectrum_gs.py.ipynb"
+
+
 rule alpha_scan_publication:
     params:
         module_path = MODULE_PATH,
@@ -522,9 +580,6 @@ rule momentum_scan_publication:
         "scripts/publication/03_momentum_scan.py.ipynb"
 
 
-# ==============================================================================================
-# Diagnostics -- (a): internal checks that a run went cleanly, not deliverables
-# ==============================================================================================
 rule plot_initial_energy:
     params:
         mplstyle = MPLSTYLE,
