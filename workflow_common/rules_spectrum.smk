@@ -1,5 +1,5 @@
-NONTACHYONIC = r"\d+\.?\d*"
-TACHYONIC = r"-\d+\.?\d*"
+NONSTRONG = r"\d+\.?\d*"
+STRONG = r"-\d+\.?\d*"
 
 SCAN_POINT = (f"{NDOF}_{BARE_MASS_HERE}_{AINVSQUARED}_{LBD_HERE}/{MODEL_LAYOUT}"
               f"/{N_SAMPLES}_{BOUNDARY}")
@@ -141,7 +141,7 @@ rule restframe:
 # sees, and a box sized for the latter truncates it.
 rule initial_ITE:
     wildcard_constraints:
-        bare_mass = NONTACHYONIC,
+        bare_mass = NONSTRONG,
     resources:
         runtime = 460,
     params:
@@ -158,16 +158,16 @@ rule initial_ITE:
         "scripts/01_initial/01_initial_ITE.py"
 
 
-# Same script, same stage, retuned sampler -- the tachyonic (strongly interacting) branch only.
-rule initial_ITE_tachyonic:
+# Same script, same stage, retuned sampler -- the strong (strongly interacting) branch only.
+rule initial_ITE_strong:
     wildcard_constraints:
-        bare_mass = TACHYONIC,
+        bare_mass = STRONG,
     resources:
         runtime = 460,
     params:
         module_path = MODULE_PATH,
         **ansatz_params(),
-        **WARMUP_SAMPLER_TACHYONIC,
+        **WARMUP_SAMPLER_STRONG,
     output:
         f"data/{WARMUP}/models/model_{STAMP}.pt",
         f"data/{WARMUP}/energy/energy_{STAMP}.npy",

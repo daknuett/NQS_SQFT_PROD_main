@@ -36,7 +36,7 @@ AINVSQUARED = 1.0
 LBD_FREE = 0.0
 LBD_WEAK = 0.1                        # weak branch, specified directly in new units
 LBD_STRONG = 0.9                     # strong branch, specified directly in new units
-# Strong branch has its own bare mass (tachyonic, m_b^2 < 0); free/weak share BARE_MASS.
+# Strong branch has its own bare mass (strong, m_b^2 < 0); free/weak share BARE_MASS.
 BARE_MASS_STRONG = -0.2
 
 # Rescaling factor for energies and for the energy-scale knobs alpha / malpha.

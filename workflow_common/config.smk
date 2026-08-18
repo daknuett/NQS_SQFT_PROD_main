@@ -26,7 +26,7 @@ wildcard_constraints:
     # negative: the momentum projector selects its target sector with a NEGATIVE coefficient
     malpha = r"-?\d+\.?\d*",
     kmom = r"\d+",
-    # negative: the strongly interacting branch is tachyonic (m_b^2 < 0)
+    # negative: the strongly interacting branch is strong (m_b^2 < 0)
     bare_mass = r"-?\d+\.?\d*",
     lbd = r"\d+\.?\d*",
     boundary = r"\d+\.?\d*",
@@ -58,7 +58,7 @@ WARMUP_SAMPLER = dict(
     ramp_start_bare_mass = 0.056,
 )
 
-WARMUP_SAMPLER_TACHYONIC = dict(
+WARMUP_SAMPLER_STRONG = dict(
     WARMUP_SAMPLER,
     restart_importance_sampling_every_t = 0.1,
     sampling_rwr_sigma = .27,
@@ -134,7 +134,7 @@ def omega_free(k, ndof, bare_mass, ainvsquared=1.0):
     """Free lattice dispersion omega_k = sqrt(m_b^2 + 4 a_Ib^2 sin^2(pi k / N)).
 
     Only a sanity reference for where a momentum level crossing should sit in the FREE theory. The
-    interacting branches shift it, and for the tachyonic branch omega_0 is imaginary outright, so
+    interacting branches shift it, and for the strong branch omega_0 is imaginary outright, so
     the grids are tuned from the measured scan rather than from this -- see the malpha comment in
     each workflow's Snakefile.
     """
