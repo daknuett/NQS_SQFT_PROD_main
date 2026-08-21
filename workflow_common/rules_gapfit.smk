@@ -20,9 +20,18 @@
 SRC = os.path.join("..", SOURCE_WORKFLOW, "data")
 
 _BRANCH = f"{NDOF}_{BARE_MASS_HERE}_{AINVSQUARED}_{LBD_HERE}/{MODEL_LAYOUT}"
-VACUUM = f"{_BRANCH}/0.0_0.0_0_{N_SAMPLES}_{BOUNDARY}"
+VACUUM = POINT
 REST = f"{_BRANCH}/{ALPHA_REST}_0.0_0_{N_SAMPLES}_{BOUNDARY}"
-SUP = f"{_BRANCH}/superposition/{N_SAMPLES}_{BOUNDARY}"
+_VACUUM_CONCRETE = VACUUM.format(ndof=NDOF, bare_mass=BARE_MASS_HERE, ainvsquared=AINVSQUARED,
+                                 lbd=LBD_HERE, model_layout=MODEL_LAYOUT, alpha=0.0, malpha=0.0,
+                                 kmom=0, n_samples=N_SAMPLES, boundary=BOUNDARY)
+_VACUUM_WC = VACUUM.replace("{", "{{").replace("}", "}}")
+
+SUP = SUPERPOSITION
+_SUP_CONCRETE = SUP.format(ndof=NDOF, bare_mass=BARE_MASS_HERE, ainvsquared=AINVSQUARED,
+                           lbd=LBD_HERE, model_layout=MODEL_LAYOUT, n_samples=N_SAMPLES,
+                           boundary=BOUNDARY)
+_SUP_WC = SUP.replace("{", "{{").replace("}", "}}")
 
 # The vacuum leg is the parity-even, zero-momentum point; the superposition leg has no selector at
 # all. Both still have to tell the shared analysis notebooks which state they hold.
@@ -49,7 +58,7 @@ rule imaginary_time_evolution_APNL_superposition:
                sampling_trajs_equilibrate = 30,
                sampling_trajs_decorr = 2),
     input:
-        f"{SRC}/{VACUUM}/models/model_{T_STOP}_{STEPS}_{{seed}}.pt",
+        f"{SRC}/{_VACUUM_CONCRETE}/models/model_{T_STOP}_{STEPS}_{{seed}}.pt",
         f"{SRC}/{REST}/models/model_{T_STOP}_{STEPS}_{{seed}}.pt",
     output:
         f"data/{SUP}/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
@@ -93,21 +102,64 @@ rule estimate_MFE_traj_error_superposition:
 # ==============================================================================================
 # Gap extraction -- two-state fits
 # ==============================================================================================
-# On the vacuum leg produced by ../02_01_spectrum_free. Everything read here is an input from
-# there; everything written lands in this workflow's own data tree at the same relative path.
+# The vacuum leg's OWN main-ITE trajectory is not enough to fit the gap: by the time the main ITE
+# leg starts, excited_suppress has already damped the excited-state contamination the two-state
+# fit needs to see. It is still there in excited_suppress's own trajectory, so this rule glues that
+# leg onto the front of the main one. The main leg's models, energy and sample spaces are all read
+# from ../02_01_spectrum_free as-is; only the excited_suppress leg needs a fresh sample-space
+# generation (below), since 02_01 never builds sample spaces for that stage.
+rule analysis_generate_samples_excited_suppress:
+    threads: 1
+    params:
+        module_path = MODULE_PATH,
+        mplstyle = MPLSTYLE,
+        n_sample = analysis_n_sample,
+        **ansatz_params(),
+        **ANALYSIS_SAMPLER,
+    input:
+        f"{SRC}/{VACUUM}/excited_suppress/models/model_{ES_T_STOP}_{ES_STEPS}_{{seed}}.pt",
+    output:
+        f"data/{VACUUM}/excited_suppress/analysis/sample_spaces_{ES_T_STOP}_{ES_STEPS}_{{seed}}.pt",
+        f"plots/{VACUUM}/excited_suppress/analysis/sample_spaces_{ES_T_STOP}_{ES_STEPS}_{{seed}}.pdf",
+    notebook:
+        "scripts/analysis/01_generate_samples.ipynb"
+
+
+rule concat_excited_suppress:
+    params:
+        es_t_stop = ES_T_STOP,
+    input:
+        es_models = f"{SRC}/{VACUUM}/excited_suppress/models/model_{ES_T_STOP}_{ES_STEPS}_{{seed}}.pt",
+        es_energy = f"{SRC}/{VACUUM}/excited_suppress/energy/energy_{ES_T_STOP}_{ES_STEPS}_{{seed}}.npy",
+        es_samples = f"data/{VACUUM}/excited_suppress/analysis/sample_spaces_{ES_T_STOP}_{ES_STEPS}_{{seed}}.pt",
+        main_models = f"{SRC}/{VACUUM}/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
+        main_energy = f"{SRC}/{VACUUM}/energy/energy_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        main_samples = f"{SRC}/{VACUUM}/analysis/sample_spaces_{{t_stop}}_{{steps}}_{{seed}}.pt",
+    output:
+        models = f"data/{VACUUM}/excited_suppress_concat/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
+        energy = f"data/{VACUUM}/excited_suppress_concat/energy/energy_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        samples = f"data/{VACUUM}/excited_suppress_concat/analysis/sample_spaces_{{t_stop}}_{{steps}}_{{seed}}.pt",
+    script:
+        "scripts/analysis/06_concat_excited_suppress.py"
+
+
+# Everything written here lands in this workflow's own data tree at the same relative path.
 rule analysis_energy_gap:
     params:
         module_path = MODULE_PATH,
         mplstyle = MPLSTYLE,
         **ansatz_params(),
     input:
-        f"{SRC}/{VACUUM}/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
-        f"{SRC}/{VACUUM}/analysis/sample_spaces_{{t_stop}}_{{steps}}_{{seed}}.pt",
-        f"{SRC}/{VACUUM}/energy/energy_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        f"data/{VACUUM}/excited_suppress_concat/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
+        f"data/{VACUUM}/excited_suppress_concat/analysis/sample_spaces_{{t_stop}}_{{steps}}_{{seed}}.pt",
+        f"data/{VACUUM}/excited_suppress_concat/energy/energy_{{t_stop}}_{{steps}}_{{seed}}.npy",
     output:
         f"plots/{VACUUM}/analysis/energy/egap_{{t_stop}}_{{steps}}_{{seed}}.pdf",
         f"data/{VACUUM}/analysis/energy_estimates/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
         f"data/{VACUUM}/analysis/energy_bootstraps/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        # [tau_start, tau_stop] of the plateau fit window, in ITE time. Required by the
+        # systematic-error notebook, same as in analysis_energy (rules_spectrum.smk).
+        f"data/{VACUUM}/analysis/fit_range/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
     notebook:
         "scripts/analysis/02_energy_extraction_gap.ipynb"
 
@@ -125,20 +177,30 @@ rule analysis_energy_gap_superposition:
         f"plots/{SUP}/analysis/energy/egap_{{t_stop}}_{{steps}}_{{seed}}.pdf",
         f"data/{SUP}/analysis/energy_estimates/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
         f"data/{SUP}/analysis/energy_bootstraps/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        # [tau_start, tau_stop] of the plateau fit window, in ITE time. Required by the
+        # systematic-error notebook, same as in analysis_energy (rules_spectrum.smk).
+        f"data/{SUP}/analysis/fit_range/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
     notebook:
         "scripts/analysis/05_energy_extraction_gap_superposition.ipynb"
 
 
 # The same state-count-agnostic notebook the spectrum workflows use: it loops over the states in
 # the estimate file, so it serves the one-state plateau fit and these two-state gap fits alike.
+# Besides the estimate and the manifold error it also needs the fit_range (to find the checkpoint
+# the plateau settled at) and the model/sample spaces at that checkpoint (to evaluate <H^2> - <H>^2
+# with the physical H) -- the same three extra inputs analysis_energy_systematicerror passes.
 rule analysis_energy_gap_systematicerror:
     params:
         module_path = MODULE_PATH,
         mplstyle = MPLSTYLE,
         **VACUUM_SELECTORS,
+        **ansatz_params(),
     input:
         f"data/{VACUUM}/analysis/energy_estimates/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
         f"{SRC}/{VACUUM}/manifold_error_traj/mfe_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        f"data/{VACUUM}/analysis/fit_range/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        f"data/{VACUUM}/excited_suppress_concat/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
+        f"data/{VACUUM}/excited_suppress_concat/analysis/sample_spaces_{{t_stop}}_{{steps}}_{{seed}}.pt",
     output:
         f"plots/{VACUUM}/analysis/energy_systematic/egap_{{t_stop}}_{{steps}}_{{seed}}.png",
         f"data/{VACUUM}/analysis/energy_estimates/egapsystematic_{{t_stop}}_{{steps}}_{{seed}}.npy",
@@ -151,9 +213,13 @@ rule analysis_energy_gap_superposition_systematicerror:
         module_path = MODULE_PATH,
         mplstyle = MPLSTYLE,
         **VACUUM_SELECTORS,
+        **ansatz_params(),
     input:
         f"data/{SUP}/analysis/energy_estimates/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
         f"data/{SUP}/manifold_error_traj/mfe_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        f"data/{SUP}/analysis/fit_range/egap_{{t_stop}}_{{steps}}_{{seed}}.npy",
+        f"data/{SUP}/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
+        f"data/{SUP}/analysis/sample_spaces_{{t_stop}}_{{steps}}_{{seed}}.pt",
     output:
         f"plots/{SUP}/analysis/energy_systematic/egap_{{t_stop}}_{{steps}}_{{seed}}.png",
         f"data/{SUP}/analysis/energy_estimates/egapsystematic_{{t_stop}}_{{steps}}_{{seed}}.npy",
@@ -170,9 +236,9 @@ rule model_average_energy_gap:
         mplstyle = MPLSTYLE,
         **VACUUM_SELECTORS,
     input:
-        expand(f"data/{VACUUM}/analysis/energy_estimates/egapsystematic_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
+        expand(f"data/{_VACUUM_WC}/analysis/energy_estimates/egapsystematic_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
                seed=SEEDS),
-        expand(f"data/{VACUUM}/analysis/energy_bootstraps/egap_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
+        expand(f"data/{_VACUUM_WC}/analysis/energy_bootstraps/egap_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
                seed=SEEDS),
     output:
         f"plots/{VACUUM}/analysis/energy_modelaveraged/egap_{{t_stop}}_{{steps}}.pdf",
@@ -188,9 +254,9 @@ rule model_average_energy_gap_superposition:
         mplstyle = MPLSTYLE,
         **VACUUM_SELECTORS,
     input:
-        expand(f"data/{SUP}/analysis/energy_estimates/egapsystematic_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
+        expand(f"data/{_SUP_WC}/analysis/energy_estimates/egapsystematic_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
                seed=SEEDS),
-        expand(f"data/{SUP}/analysis/energy_bootstraps/egap_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
+        expand(f"data/{_SUP_WC}/analysis/energy_bootstraps/egap_{{{{t_stop}}}}_{{{{steps}}}}_{{seed}}.npy",
                seed=SEEDS),
     output:
         f"plots/{SUP}/analysis/energy_modelaveraged/egap_{{t_stop}}_{{steps}}.pdf",
@@ -209,12 +275,12 @@ rule model_average_energy_gap_superposition:
 # numbers.
 _GAP_INPUTS = [
     # plateau route, from ../02_01_spectrum_free
-    f"{SRC}/{VACUUM}/analysis/energy_estimates_modelaveraged/e_{T_STOP}_{STEPS}.npy",
+    f"{SRC}/{_VACUUM_CONCRETE}/analysis/energy_estimates_modelaveraged/e_{T_STOP}_{STEPS}.npy",
     f"{SRC}/{REST}/analysis/energy_estimates_modelaveraged/e_{T_STOP}_{STEPS}.npy",
     # gap-fit route
-    f"data/{VACUUM}/analysis/energy_estimates_modelaveraged/egap_{T_STOP}_{STEPS}.npy",
+    f"data/{_VACUUM_CONCRETE}/analysis/energy_estimates_modelaveraged/egap_{T_STOP}_{STEPS}.npy",
     # superposition route, on its own longer window
-    f"data/{SUP}/analysis/energy_estimates_modelaveraged/egap_{SUP_T_STOP}_{SUP_STEPS}.npy",
+    f"data/{_SUP_CONCRETE}/analysis/energy_estimates_modelaveraged/egap_{SUP_T_STOP}_{SUP_STEPS}.npy",
 ]
 
 # These aggregate fixed inputs and so have no wildcards -- pass the physics point in.
@@ -258,18 +324,19 @@ DELIVERABLE_TARGETS = [
 # (a) internal checks that a run went cleanly. Not deliverables.
 DIAGNOSTIC_TARGETS = (
     # per-seed gap fits and their systematics, both fit routes
-    expand(f"plots/{VACUUM}/analysis/energy/egap_{T_STOP}_{STEPS}_{{seed}}.pdf", seed=SEEDS)
-    + expand(f"plots/{VACUUM}/analysis/energy_systematic/egap_{T_STOP}_{STEPS}_{{seed}}.png",
+    expand(f"plots/{_VACUUM_CONCRETE}/analysis/energy/egap_{T_STOP}_{STEPS}_{{seed}}.pdf", seed=SEEDS)
+    + expand(f"plots/{_VACUUM_CONCRETE}/analysis/energy_systematic/egap_{T_STOP}_{STEPS}_{{seed}}.png",
              seed=SEEDS)
-    + expand(f"plots/{SUP}/analysis/energy/egap_{SUP_T_STOP}_{SUP_STEPS}_{{seed}}.pdf", seed=SEEDS)
-    + expand(f"plots/{SUP}/analysis/energy_systematic/egap_{SUP_T_STOP}_{SUP_STEPS}_{{seed}}.png",
+    + expand(f"plots/{_SUP_CONCRETE}/analysis/energy/egap_{SUP_T_STOP}_{SUP_STEPS}_{{seed}}.pdf",
+             seed=SEEDS)
+    + expand(f"plots/{_SUP_CONCRETE}/analysis/energy_systematic/egap_{SUP_T_STOP}_{SUP_STEPS}_{{seed}}.png",
              seed=SEEDS)
     # the superposition leg is the only ITE this workflow runs -- watch its manifold error
-    + expand(f"plots/{SUP}/manifold_error_traj/mfe_{SUP_T_STOP}_{SUP_STEPS}_{{seed}}.png",
+    + expand(f"plots/{_SUP_CONCRETE}/manifold_error_traj/mfe_{SUP_T_STOP}_{SUP_STEPS}_{{seed}}.png",
              seed=SEEDS)
     # model-averaged results of both fit routes
-    + [f"plots/{VACUUM}/analysis/energy_modelaveraged/egap_{T_STOP}_{STEPS}.pdf",
-       f"plots/{SUP}/analysis/energy_modelaveraged/egap_{SUP_T_STOP}_{SUP_STEPS}.pdf"]
+    + [f"plots/{_VACUUM_CONCRETE}/analysis/energy_modelaveraged/egap_{T_STOP}_{STEPS}.pdf",
+       f"plots/{_SUP_CONCRETE}/analysis/energy_modelaveraged/egap_{SUP_T_STOP}_{SUP_STEPS}.pdf"]
 )
 
 

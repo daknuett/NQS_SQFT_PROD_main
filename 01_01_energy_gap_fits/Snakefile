@@ -25,11 +25,13 @@ ENVELOPE_INIT = 0.1
 
 N_SAMPLES = 500
 BOUNDARY = 10.0
-SEEDS = list(range(1, 13))
+SEEDS = [2, 3, 4, 5, 9, 10, 11, 12]   # must match ../02_01_spectrum_free's SEEDS
 
 # Must match ../02_01_spectrum_free: these name the checkpoints being read.
 T_STOP = 20.0
 STEPS = 2000
+ES_T_STOP = 2.0
+ES_STEPS = 200
 ALPHA_REST = round(4.0 * SCALE, 7)   # 0.942809
 
 SUP_T_STOP = 30.0
