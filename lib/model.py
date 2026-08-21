@@ -70,35 +70,6 @@ class ModelConvR(torch.nn.Module):
 
 
 class ModelConvREnv(torch.nn.Module):
-    """psi = exp(magn(phi) - alpha * sum_i phi_i^2) * cos(phase(phi)) -- the envelope ansatz.
-
-    The two subnets are `ConvModelRe`, unchanged, so this differs from `ModelConvR` by exactly one
-    scalar parameter and one term in the forward pass. The radial decay is structural instead of
-    something `magn` is the only thing able to supply. `envelope=None` drops the term entirely and
-    makes the module bit-identical to `ModelConvR`.
-
-    Ported from the surrogate study (02_I/exploration/arch_variants.py, RESEARCH_LOG Sec. 138),
-    where it scored 18/18 on the handover grid with the production `tanh` activation -- i.e. the
-    envelope is a substitute for the tanhshrink activation change, not a companion to it.
-
-    The envelope is on the MAGNITUDE only: an "envelope" on the phase net would be a phase term and
-    would not touch |psi|.
-
-    PARAMETERIZATION: the stored parameter is `a_env` and alpha = softplus(a_env) > 0. With a raw
-    alpha, TDVP is free to drive it negative, which turns the envelope into a GROWING Gaussian
-    e^{+|alpha| phi^2} -- an unrecoverable blow-up rather than a merely bad step. Positivity is
-    exactly the normalizability requirement that every physical state satisfies and says nothing
-    about HOW the state decays; there is no upper bound, and no bound on what the network adds on
-    top. d alpha / d a_env = sigmoid(a_env) is nonzero everywhere, so the parameter always receives
-    a gradient -- `get_grad` below concatenates p.grad over every parameter and a parameter that
-    never gets one would crash the TDVP Jacobian.
-
-    Measured caveat: alpha is NOT identified by the flow. Initialized at 0.1 it settles at
-    0.18-0.32; initialized at 0.65 (the matched isotropic value mean(omega_n)/2 = 0.653) it settles
-    at 0.39-0.66. Both give clean handovers, so the envelope helps over a wide range of strengths
-    rather than converging on a particular one.
-    """
-
     def __init__(self, ndof, nlayer_broad, broad_width, nl=torch.tanh, residual=True,
                  kernel_size=3, envelope=0.1):
         super().__init__()
@@ -112,16 +83,12 @@ class ModelConvREnv(torch.nn.Module):
                 torch.tensor([math.log(math.expm1(float(envelope)))], dtype=torch.double))
 
     def alpha_env(self):
-        """The effective envelope rate alpha = softplus(a_env), always > 0."""
         return F.softplus(self.a_env) if self.has_envelope else None
 
     def log_magn(self, features):
-        """log|psi| up to the cos() factor."""
         m = self.magn(features)
         if not self.has_envelope:
             return m
-        # ConvModelRe returns (N, 1) while the sum is (N,); without the reshape they broadcast
-        # into an (N, N) matrix instead of subtracting elementwise.
         return m - self.alpha_env() * (features ** 2).sum(dim=-1).reshape(m.shape)
 
     def forward(self, features):
