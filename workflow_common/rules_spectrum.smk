@@ -43,6 +43,7 @@ MAIN_TARGETS = [
     f"plots/{SCAN_POINT}/analysis/spectrum_{T_STOP}_{STEPS}.pdf",
     "plots_publication/alpha_siteparity_scan.pdf",
     "plots_publication/momentum_scan.pdf",
+    "plots_publication/manifold_error_bound.pdf",
 ]
 
 GRAMSCHMIDT_TARGETS = [
@@ -438,6 +439,32 @@ rule momentum_scan_publication:
         "plots_publication/momentum_scan.pdf",
     notebook:
         "scripts/publication/03_momentum_scan.py.ipynb"
+
+
+# manifold error vs the two-sided bound <H^2> - <H>^2 along tau, for the vacuum trajectory
+MFE_BOUND_SEED = globals().get("MFE_BOUND_SEED", SEEDS[0])
+_MFE_BOUND_POINT = (f"{NDOF}_{BARE_MASS_HERE}_{AINVSQUARED}_{LBD_HERE}/{MODEL_LAYOUT}"
+                    f"/0.0_0.0_0_{N_SAMPLES}_{BOUNDARY}")
+rule manifold_error_bound_publication:
+    params:
+        module_path = MODULE_PATH,
+        mplstyle = MPLSTYLE,
+        ndof = NDOF,
+        bare_mass = BARE_MASS_HERE,
+        ainvsquared = AINVSQUARED,
+        lbd = LBD_HERE,
+        model_layout = MODEL_LAYOUT,
+        t_stop = T_STOP,
+        steps = STEPS,
+        **ansatz_params(),
+    input:
+        models = f"data/{_MFE_BOUND_POINT}/models/model_{T_STOP}_{STEPS}_{MFE_BOUND_SEED}.pt",
+        samples = f"data/{_MFE_BOUND_POINT}/analysis/sample_spaces_{T_STOP}_{STEPS}_{MFE_BOUND_SEED}.pt",
+        mfe = f"data/{_MFE_BOUND_POINT}/manifold_error/mfe_{T_STOP}_{STEPS}_{MFE_BOUND_SEED}.npy",
+    output:
+        "plots_publication/manifold_error_bound.pdf",
+    notebook:
+        "scripts/publication/05_manifold_error_bound.py.ipynb"
 
 
 # For diagnostics
