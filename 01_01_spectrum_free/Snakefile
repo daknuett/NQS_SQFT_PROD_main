@@ -17,6 +17,9 @@ BOUNDARY = 10.0
 
 SEEDS = [2, 3, 4, 5, 9, 10, 11, 12]
 
+# Seed shown in the plateau-fit / excited-decay publication figure (its at-rest trajectory).
+PLATEAU_FIT_SEED = 1
+
 T_STOP = 20.0
 STEPS = 2000
 ES_T_STOP = 2.0
