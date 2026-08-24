@@ -69,7 +69,7 @@ rule initial_ITE:
     params:
         module_path = MODULE_PATH,
         **ansatz_params(),
-        **WARMUP_SAMPLER,
+        **WARMUP_ITE_HYPER_PARAMETERS,
     output:
         f"data/{WARMUP}/models/model_{STAMP}.pt",
         f"data/{WARMUP}/energy/energy_{STAMP}.npy",
@@ -89,7 +89,7 @@ rule initial_ITE_strong:
     params:
         module_path = MODULE_PATH,
         **ansatz_params(),
-        **WARMUP_SAMPLER_STRONG,
+        **WARMUP_ITE_HYPER_PARAMETERS_STRONG,
     output:
         f"data/{WARMUP}/models/model_{STAMP}.pt",
         f"data/{WARMUP}/energy/energy_{STAMP}.npy",
@@ -108,7 +108,7 @@ rule imaginary_time_evolution_APNL_initial:
     params:
         module_path = MODULE_PATH,
         **ansatz_params(),
-        **ES_SAMPLER,
+        **ES_ITE_HYPER_PARAMETERS,
     input:
         f"data/{WARMUP.replace('{n_samples}_{boundary}', str(N_SAMPLES) + '_' + str(WARMUP_BOUNDARY))}"
         f"/models/model_{WARMUP_T_STOP}_{WARMUP_STEPS}_{{seed}}.pt",
@@ -127,7 +127,7 @@ rule imaginary_time_evolution_APNL:
     params:
         module_path = MODULE_PATH,
         **ansatz_params(),
-        **ITE_SAMPLER,
+        **MAIN_ITE_HYPER_PARAMETERS,
     input:
         f"data/{POINT}/excited_suppress/models/model_{ES_T_STOP}_{ES_STEPS}_{{seed}}.pt",
     output:
@@ -146,7 +146,7 @@ rule analysis_generate_samples:
         mplstyle = MPLSTYLE,
         n_sample = analysis_n_sample,
         **ansatz_params(),
-        **ANALYSIS_SAMPLER,
+        **ANALYSIS_ITE_HYPER_PARAMETERS,
     input:
         f"data/{POINT}/models/model_{STAMP}.pt",
     output:

@@ -36,8 +36,7 @@ wildcard_constraints:
 # Path scheme
 #   data|plots/<PARAMS>/<MODEL>/<POINT>/<stage>/<file>_<t_stop>_<steps>_<seed>.<ext>
 #
-# POINT names the state: which symmetry knobs select it and in which sampler box it was produced.
-# SCAN drops the point, since a scan ranges over points.
+# POINT decribes the physics.
 PARAMS = "{ndof}_{bare_mass}_{ainvsquared}_{lbd}/{model_layout}"
 POINT = PARAMS + "/{alpha}_{malpha}_{kmom}_{n_samples}_{boundary}"
 WARMUP = PARAMS + "/initial/{alpha}_{malpha}_{kmom}_{n_samples}_{boundary}"
@@ -46,7 +45,7 @@ SUPERPOSITION = PARAMS + "/superposition/{n_samples}_{boundary}"
 STAMP = "{t_stop}_{steps}_{seed}"
 
 
-WARMUP_SAMPLER = dict(
+WARMUP_ITE_HYPER_PARAMETERS = dict(
     svd_cut = 1e-5,
     regulator = 1e-4,
     save_every_t = 0.2,
@@ -58,8 +57,8 @@ WARMUP_SAMPLER = dict(
     ramp_start_bare_mass = 0.056,
 )
 
-WARMUP_SAMPLER_STRONG = dict(
-    WARMUP_SAMPLER,
+WARMUP_ITE_HYPER_PARAMETERS_STRONG = dict(
+    WARMUP_ITE_HYPER_PARAMETERS,
     restart_importance_sampling_every_t = 0.1,
     sampling_rwr_sigma = .27,
     sampling_rwr_sweeps = 18,
@@ -67,7 +66,7 @@ WARMUP_SAMPLER_STRONG = dict(
     sampling_trajs_equilibrate = 60,
 )
 
-ES_SAMPLER = dict(
+ES_ITE_HYPER_PARAMETERS = dict(
     svd_cut = 1e-4,
     regulator = 1e-5,
     save_every_t = 0.2,
@@ -82,7 +81,7 @@ ES_SAMPLER = dict(
     sampling_trajs_decorr = 4,
 )
 
-ITE_SAMPLER = dict(
+MAIN_ITE_HYPER_PARAMETERS = dict(
     svd_cut = 1e-5,
     regulator = 1e-4,
     save_every_t = 0.5,
@@ -106,7 +105,7 @@ def analysis_n_sample(wildcards):
     return int(wildcards.n_samples) // ANALYSIS_SAMPLE_SPACE_DIVISOR
 
 
-ANALYSIS_SAMPLER = dict(
+ANALYSIS_ITE_HYPER_PARAMETERS = dict(
     n_trials = 40,
     sampling_hmc_delta = 1.2e-1,
     sampling_hmc_steps = 6,

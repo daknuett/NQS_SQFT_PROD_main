@@ -51,7 +51,7 @@ rule imaginary_time_evolution_APNL_superposition:
     params:
         module_path = MODULE_PATH,
         **ansatz_params(),
-        **dict(ITE_SAMPLER,
+        **dict(MAIN_ITE_HYPER_PARAMETERS,
                regulator = 1e-5,
                save_every_t = 0.5,
                sampling_hmc_delta = 1.2e-1,
@@ -76,7 +76,7 @@ rule analysis_generate_samples_superposition:
         mplstyle = MPLSTYLE,
         n_sample = analysis_n_sample,
         **ansatz_params(),
-        **ANALYSIS_SAMPLER,
+        **ANALYSIS_ITE_HYPER_PARAMETERS,
     input:
         f"data/{SUP}/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
     output:
@@ -115,7 +115,7 @@ rule analysis_generate_samples_excited_suppress:
         mplstyle = MPLSTYLE,
         n_sample = analysis_n_sample,
         **ansatz_params(),
-        **ANALYSIS_SAMPLER,
+        **ANALYSIS_ITE_HYPER_PARAMETERS,
     input:
         f"{SRC}/{VACUUM}/excited_suppress/models/model_{ES_T_STOP}_{ES_STEPS}_{{seed}}.pt",
     output:
