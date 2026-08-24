@@ -17,11 +17,11 @@ def _results(bare_mass, lbd, t_stop, steps, name):
 
 
 SPECTRUM_WORKFLOWS = {
-    "02_01_spectrum_free": dict(label="free",
+    "01_01_spectrum_free": dict(label="free",
                                 results=_results(BARE_MASS, LBD_FREE, 20.0, 2000, "spectrum")),
-    "02_02_spectrum_weak": dict(label="weak",
+    "01_02_spectrum_weak": dict(label="weak",
                                 results=_results(BARE_MASS, LBD_WEAK, 20.0, 2000, "spectrum")),
-    "02_03_spectrum_strong": dict(label="strong",
+    "01_03_spectrum_strong": dict(label="strong",
                                   results=_results(BARE_MASS_STRONG, LBD_STRONG, 20.0, 2000,
                                                    "spectrum")),
 }
@@ -46,9 +46,9 @@ rule spectrum_gs:
         labels = ["free", "weak", "strong"],
     input:
         spectra = [
-            "02_01_spectrum_free/" + _results(BARE_MASS, LBD_FREE, 20.0, 2000, "spectrum_gs"),
-            "02_02_spectrum_weak/" + _results(BARE_MASS, LBD_WEAK, 20.0, 2000, "spectrum_gs"),
-            "02_03_spectrum_strong/" + _results(BARE_MASS_STRONG, LBD_STRONG, 20.0, 2000,
+            "01_01_spectrum_free/" + _results(BARE_MASS, LBD_FREE, 20.0, 2000, "spectrum_gs"),
+            "01_02_spectrum_weak/" + _results(BARE_MASS, LBD_WEAK, 20.0, 2000, "spectrum_gs"),
+            "01_03_spectrum_strong/" + _results(BARE_MASS_STRONG, LBD_STRONG, 20.0, 2000,
                                                 "spectrum_gs"),
         ],
     output:
