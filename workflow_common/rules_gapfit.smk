@@ -316,7 +316,7 @@ rule gap_fit_publication:
 # Targets
 # ==============================================================================================
 # (b) the numbers, and (c) the publication example figure.
-DELIVERABLE_TARGETS = [
+MAIN_TARGETS = [
     rules.gap_results.output.results,
     rules.gap_fit_publication.output[0],
 ]
@@ -344,7 +344,7 @@ DIAGNOSTIC_TARGETS = (
 # target only from the file it is invoked on, never from an included one.
 rule deliverables:
     input:
-        DELIVERABLE_TARGETS,
+        MAIN_TARGETS,
 
 
 rule diagnostics:

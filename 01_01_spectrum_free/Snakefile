@@ -1,8 +1,5 @@
-# 02_01 -- FREE branch (lbd = 0). Vacuum, particle at rest, and particles of momentum k = 1, 2.
-#
-# Everything except the values below is shared -- see ../workflow_common/config.smk for the
-# wildcard grammar and the sampler settings, and ../workflow_common/rules_spectrum.smk for the
-# rules. This file is only the physics point and the two symmetry-knob grids.
+# Control: Free theory.
+# Most of the workflow is shared, only some configuration is here locally.
 
 include: "../workflow_common/config.smk"
 
@@ -10,20 +7,8 @@ NDOF = 8
 BARE_MASS_HERE = BARE_MASS          # 0.0555556 = 1/18, the renormalized free mass
 LBD_HERE = LBD_FREE                 # 0.0
 
-# Ansatz
-# C8R4E: convolutional, real codomain (psi = exp(magn) cos(phase)), 8 broad layers of width 4,
-# with the learnable Gaussian ENVELOPE on the magnitude -- 701 parameters instead of 700.
-#
-#   psi = exp(magn(phi) - alpha_env * sum_i phi_i^2) * cos(phase(phi)),  alpha_env = softplus(a_env)
-#
-# The radial decay is structural rather than something `magn` alone has to supply. It is the
-# default here because it proved to be more stable
-# 
-# ACTIVATION is `tanh`, not tanhshrink, proved to be more stable.
 MODEL_LAYOUT = "C8R4E"
 ACTIVATION = "tanh"
-# Initial prefactor of the envelope. 
-# Experiment shows that the result is independent of the initial value (but it must be positive).
 ENVELOPE_INIT = 0.1
 
 # Sampler box and statistics
@@ -41,32 +26,16 @@ WARMUP_BOUNDARY = 10.0
 WARMUP_T_STOP = 0.425
 WARMUP_STEPS = 400
 
-# Scans run at a shorter window and one fixed seed -- they locate a selector, they do not measure
-# an energy, so they do not need the production statistics.
+# ITE configuration for scans through alpha values (site-parity alpha and momentum alpha).
 SCAN_T_STOP = 8.0
 SCAN_STEPS = 800
 SCAN_SEED = 0xdeadbeef
 
-# Scan A -- site-parity alpha, which selects the particle at rest
-# <H_0> rises with alpha and then plateaus once the vacuum has been pushed above the one-particle
-# state; ALPHA_REST is a point on that plateau. Values are old-unit and rescaled by
-# SCALE = 1/sqrt(18), like every other energy-scale quantity.
+# Scan through site-parity alpha.
 ALPHA_GRID = rescale([0.0, 0.9, 1.0, 1.1, 2.0, 3.0, 4.0])
 ALPHA_REST = round(4.0 * SCALE, 7)   # 0.942809
 
-# ---------------------------------------------------------------------------------------------
-# Scan B -- momentum malpha, which selects a particle of momentum k
-# ---------------------------------------------------------------------------------------------
-# THE GRIDS ARE HAND-TUNED FROM THE SCAN, not computed. The procedure, per mode k:
-#
-#   1. run `malpha_dependency` on the current grid;
-#   2. if NO level crossing is visible (<H_0> flat at the vacuum), widen the grid extent and
-#      re-run
-#   3. once a crossing IS visible, refine: add points around it, and extend the grid maximum to
-#      3x the crossing value;
-#   4. set MALPHA_REST_BY_K[k] to that 3x point. It is the last point of the grid on purpose, so
-#      the scan shows directly what the production runs will sit on.
-#
+# Scan through momentum alpha.
 MALPHA_GRID_BY_K = {
     1: [0.0, -0.961006, -1.7618443, -2.0020958, -2.2423473, -2.4825988, -2.7228503, -2.9631018,
         -3.2033533, -3.6838563, -4.1643593, -8.1687],
@@ -76,16 +45,11 @@ MALPHA_GRID_BY_K = {
 MALPHA_REST_BY_K = {1: -8.1687, 2: -11.11125}
 KMODES = [1, 2]
 
-# Seeds left out of one state's model average, {(alpha, malpha, kmom): [seed, ...]}. See
-# state_seeds in ../workflow_common/rules_spectrum.smk.
-SKIP_SEEDS = {
-        #(str(ALPHA_REST), "0.0", "0"): [6, 7],
-}
 
 include: "../workflow_common/rules_spectrum.smk"
 
 rule all:
     input:
-        DELIVERABLE_TARGETS,
+        MAIN_TARGETS,
         GRAMSCHMIDT_TARGETS,
         DIAGNOSTIC_TARGETS,

@@ -1,6 +1,6 @@
-# 02_03 -- STRONGLY INTERACTING branch (lbd = 0.9, m_b^2 = -0.2). Vacuum, particle at
-# rest, and k = 1, 2.
-#
+# Strongly interacting theory (lbd = 0.9, m_b^2 = -0.2).
+# Most of the workflow is shared, only some configuration is here locally.
+
 include: "../workflow_common/config.smk"
 
 NDOF = 8
@@ -11,8 +11,10 @@ MODEL_LAYOUT = "C8R4E"
 ACTIVATION = "tanh"
 ENVELOPE_INIT = 0.1
 
+# Sampler box and statistics
 N_SAMPLES = 500
 BOUNDARY = 10.0
+
 SEEDS = [2, 3, 5, 7, 9, 10, 11, 12]
 
 T_STOP = 20.0
@@ -24,33 +26,30 @@ WARMUP_BOUNDARY = 10.0
 WARMUP_T_STOP = 0.425
 WARMUP_STEPS = 400
 
+# ITE configuration for scans through alpha values (site-parity alpha and momentum alpha).
 SCAN_T_STOP = 8.0
 SCAN_STEPS = 800
 SCAN_SEED = 0xdeadbeef
 
+# Scan through site-parity alpha.
 ALPHA_GRID = rescale([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 5.5])
 ALPHA_REST = round(5.0 * SCALE, 7)   # 1.1785113
 
+# Scan through momentum alpha.
 MALPHA_GRID_BY_K = {
     1: [0.0, -0.961006, -1.7618443, -2.0020958, -2.2423473, -2.4825988, -2.7228503, -2.9631018,
         -3.2033533, -3.6838563, -4.1643593, -8.1687],
     2: [0.0, -1.7204651, -3.154186, -3.5843022, -4.0144185, -4.4445348, -4.874651, -5.3047673,
         -5.7348836, -6.5951161, -7.4553486, -10.036],
 }
-# 3x the first stably-converged plateau point for k=1 (3 * -2.7229), 2.5x for k=2 (2.5 * -4.0144;
-# 3x diverges there). Both are the last grid point and both were measured flat on the plateau
-# (5.7177 / 6.3532). Same C8R4 caveat as the other two branches.
 MALPHA_REST_BY_K = {1: -8.1687, 2: -10.036}
 KMODES = [1, 2]
 
-SKIP_SEEDS = {
-        #(str(ALPHA_REST), "0.0", "0"): [8],
-}
 
 include: "../workflow_common/rules_spectrum.smk"
 
 rule all:
     input:
-        DELIVERABLE_TARGETS,
+        MAIN_TARGETS,
         GRAMSCHMIDT_TARGETS,
         DIAGNOSTIC_TARGETS,
