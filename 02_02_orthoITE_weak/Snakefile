@@ -1,0 +1,29 @@
+# Ortho-ITE on the weakly interacting theory (lbd = 0.1).
+# The vacuum and the unselected warm-up are reused from ../01_02_spectrum_weak.
+
+include: "../workflow_common/config.smk"
+
+NDOF = 8
+BARE_MASS_HERE = BARE_MASS          # same mass as the free branch; only lbd differs
+LBD_HERE = LBD_WEAK                 # 0.1
+
+MODEL_LAYOUT = "C8R4E"
+ACTIVATION = "tanh"
+ENVELOPE_INIT = 0.1
+
+N_SAMPLES = 500
+BOUNDARY = 10.0
+
+SEEDS = [2, 3, 4, 5]
+
+UPSTREAM = "../01_02_spectrum_weak"
+MAIN_T_STOP = 20.0
+MAIN_STEPS = 2000
+WARMUP_T_STOP = 0.425
+WARMUP_STEPS = 400
+
+include: "../workflow_common/rules_orthoite.smk"
+
+rule all:
+    input:
+        ORTHO_TARGETS,

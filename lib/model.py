@@ -193,3 +193,78 @@ def build_model(model_layout, ndof, activation="tanh", envelope=0.1):
     if model_description[2] == "E":
         kwargs["envelope"] = envelope
     return model_class(ndof, *layout, **kwargs)
+
+
+class OrthoModel(torch.nn.Module):
+    """A tower of N states Psi_i = phi_i + sum_{j<i} alpha_ij Psi_j, one plain model phi_i each.
+
+    Only the highest state Psi_{N-1} is evolved; the lower ones are frozen. `gram_schmidt` sets the
+    coefficients alpha so every Psi_i is orthogonal to the states below it under a given measure.
+    """
+
+    def __init__(self, N, alpha, models):
+        super().__init__()
+        self.N = N
+        self.alpha = alpha
+        self.models = models
+
+    @classmethod
+    def new(cls, N, model_factory, *args, **kwargs):
+        alpha = torch.nn.Buffer(torch.zeros(N, N, dtype=torch.double))
+        models = torch.nn.ModuleList([model_factory(*args, **kwargs) for _ in range(N)])
+        return cls(N, alpha, models)
+
+    def forward(self, features):
+        # Evaluate each phi once; only the highest state keeps gradients.
+        with torch.no_grad():
+            phi_of_x = [mi(features) for mi in self.models[:-1]]
+        phi_of_x.append(self.models[-1](features))
+
+        psi_of_x = []
+        for i in range(self.N):
+            psi_i_x = phi_of_x[i] + sum(self.alpha[i, j] * psi_j_x for j, psi_j_x in enumerate(psi_of_x))
+            psi_of_x.append(psi_i_x)
+        return psi_of_x[-1]
+
+    def forward_with_full_autograd(self, features):
+        # As forward(), but gradients flow through every state -- for the HMC force, which needs
+        # the alpha * d(psi_lower)/dx terms.
+        phi_of_x = [mi(features) for mi in self.models]
+        psi_of_x = []
+        for i in range(self.N):
+            psi_i_x = phi_of_x[i] + sum(self.alpha[i, j] * psi_j_x for j, psi_j_x in enumerate(psi_of_x))
+            psi_of_x.append(psi_i_x)
+        return psi_of_x[-1]
+
+    def parameters(self):
+        return self.models[-1].parameters()
+
+    def submodels(self):
+        for i in range(1, self.N):
+            yield OrthoModel(i, self.alpha[:i, :i], self.models[:i])
+
+    def gram_schmidt(self, sample_space, p, sm_is_ortho=False):
+        if self.N == 1:
+            return
+        with torch.no_grad():
+            phi_of_x = [mi(sample_space) for mi in self.models]
+            self._gram_schmidt(p(sample_space), phi_of_x, sm_is_ortho=sm_is_ortho)
+
+    def _gram_schmidt(self, p, phi_of_x, sm_is_ortho=False):
+        self.alpha[self.N - 1, self.N - 1] = 1.0
+        if self.N == 1:
+            return self.alpha
+
+        if not sm_is_ortho:
+            for i, sm in enumerate(self.submodels()):
+                self.alpha[:i + 1, :i + 1] = sm._gram_schmidt(p, phi_of_x[:i + 1], sm_is_ortho=True)
+
+        psi_of_x = []
+        for i in range(self.N - 1):
+            psi_i_x = phi_of_x[i] + sum(self.alpha[i, j] * psi_j_x for j, psi_j_x in enumerate(psi_of_x))
+            psi_of_x.append(psi_i_x)
+
+        for i in range(self.N - 1):
+            self.alpha[self.N - 1, i] = -((phi_of_x[-1].conj().squeeze() * p * psi_of_x[i].squeeze()).sum()
+                                          / (psi_of_x[i].conj().squeeze() * p * psi_of_x[i].squeeze()).sum())
+        return self.alpha

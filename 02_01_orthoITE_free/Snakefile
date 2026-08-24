@@ -1,0 +1,31 @@
+# Ortho-ITE on the free theory (lbd = 0.0).
+# The vacuum and the unselected warm-up are reused from ../01_01_spectrum_free.
+
+include: "../workflow_common/config.smk"
+
+NDOF = 8
+BARE_MASS_HERE = BARE_MASS          # 0.0555556 = 1/18, the renormalized free mass
+LBD_HERE = LBD_FREE                 # 0.0
+
+MODEL_LAYOUT = "C8R4E"
+ACTIVATION = "tanh"
+ENVELOPE_INIT = 0.1
+
+N_SAMPLES = 500
+BOUNDARY = 10.0
+
+SEEDS = [2, 3, 4, 5]
+
+# The sibling spectrum workflow whose vacuum and warm-up are reused, and the run stamps that name
+# those checkpoints there.
+UPSTREAM = "../01_01_spectrum_free"
+MAIN_T_STOP = 20.0
+MAIN_STEPS = 2000
+WARMUP_T_STOP = 0.425
+WARMUP_STEPS = 400
+
+include: "../workflow_common/rules_orthoite.smk"
+
+rule all:
+    input:
+        ORTHO_TARGETS,
