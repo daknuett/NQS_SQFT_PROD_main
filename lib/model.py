@@ -138,9 +138,7 @@ def update_params(model, thetadot, h, proj=lambda x:x):
         pi.data += h * dpi
 
 
-#: Ansatz modifiers that may be appended to a model string. "E" is the learnable Gaussian envelope
-#: (`ModelConvREnv`); "" is the plain ansatz. The modifier is NOT a codomain -- C8R4E still has a
-#: real codomain -- so it is carried in its own slot rather than folded into the codomain letter.
+# E: Explicit envelope exp(- alpha \sum_i phi_i^2)
 MODEL_MODIFIERS = ("E",)
 
 
@@ -188,15 +186,6 @@ model_class_dict = {
 
 
 def build_model(model_layout, ndof, activation="tanh", envelope=0.1):
-    """Instantiate the ansatz named by `model_layout` (a model string, e.g. "C8R4" or "C8R4E").
-
-    Single construction site for every stage of every workflow. It matters that all of them agree:
-    checkpoints are state_dicts, so loading one built with a different activation or a different
-    ansatz can succeed silently and evaluate a different function.
-
-    `envelope` is passed only to the modifiers that accept it, so the plain ansaetze keep their
-    original signatures.
-    """
     model_description, layout = decode_model_string(model_layout)
     model_class = model_class_dict[model_description]
 
