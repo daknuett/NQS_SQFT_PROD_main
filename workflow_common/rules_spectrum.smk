@@ -100,11 +100,8 @@ rule initial_ITE_strong:
         "scripts/01_initial/01_initial_ITE.py"
 
 
-# ==============================================================================================
-# Stage 2 -- excited suppression
-# ==============================================================================================
-# Short Born-sampled leg that takes the warm-up state onto the target Hamiltonian. This is the
-# handover that the envelope ansatz exists to make seed-independent.
+# Sometimes it is useful to have different ITE settings first, e.g., the regulator.
+# Here we implement the infrastructure for that (it is not used at the moment, we might use it again later)
 rule imaginary_time_evolution_APNL_initial:
     resources:
         runtime = 460,
@@ -124,10 +121,6 @@ rule imaginary_time_evolution_APNL_initial:
         "scripts/02_ITE/01_ite_APNL.py"
 
 
-# ==============================================================================================
-# Stage 3 -- main ITE
-# ==============================================================================================
-# Samples the Born distribution p = |psi|^2 and steps with the reweighted RHS.
 rule imaginary_time_evolution_APNL:
     resources:
         runtime = 460,
@@ -146,9 +139,6 @@ rule imaginary_time_evolution_APNL:
         "scripts/02_ITE/01_ite_APNL.py"
 
 
-# ==============================================================================================
-# Per-seed analysis
-# ==============================================================================================
 rule analysis_generate_samples:
     threads: 1
     params:
@@ -179,16 +169,11 @@ rule analysis_energy:
         f"plots/{POINT}/analysis/energy/e_{STAMP}.pdf",
         f"data/{POINT}/analysis/energy_estimates/e_{STAMP}.npy",
         f"data/{POINT}/analysis/energy_bootstraps/e_{STAMP}.npy",
-        # [tau_start, tau_stop] of the plateau fit window, in ITE time. The notebook reads its
-        # outputs positionally, so this stays last.
         f"data/{POINT}/analysis/fit_range/e_{STAMP}.npy",
     notebook:
         "scripts/analysis/02_energy_extraction.ipynb"
 
 
-# Trajectory error from the manifold error: combines the relative MFE with a local polynomial fit
-# of dE/dtau and stores it next to the residual expectation value, from which the per-seed
-# systematic error is estimated.
 rule estimate_MFE_traj_error:
     params:
         mplstyle = MPLSTYLE,
@@ -213,11 +198,7 @@ rule analysis_energy_systematicerror:
     input:
         f"data/{POINT}/analysis/energy_estimates/e_{STAMP}.npy",
         f"data/{POINT}/manifold_error_traj/mfe_{STAMP}.npy",
-        # [tau_start, tau_stop] of the plateau fit window, from analysis_energy. Appended last so
-        # the notebook's existing positional reads of input[0] and input[1] are unaffected.
         f"data/{POINT}/analysis/fit_range/e_{STAMP}.npy",
-        # The state and the sample spaces the energy was extracted on: the systematic is
-        # <H^2> - <H>^2 with the *physical* H, evaluated on these.
         f"data/{POINT}/models/model_{STAMP}.pt",
         f"data/{POINT}/analysis/sample_spaces_{STAMP}.pt",
     output:
@@ -227,9 +208,6 @@ rule analysis_energy_systematicerror:
         "scripts/analysis/03_energy_systematic.py.ipynb"
 
 
-# ==============================================================================================
-# Scans -- how the two selectors are tuned
-# ==============================================================================================
 def _scan_points(wc, template, alphas, malphas, kmom):
     return [template.format(ndof=wc.ndof, bare_mass=wc.bare_mass, ainvsquared=wc.ainvsquared,
                             lbd=wc.lbd, model_layout=wc.model_layout, alpha=a, malpha=ma,
@@ -242,9 +220,7 @@ _MODEL_AT_POINT = "data/" + POINT + "/models/model_" + STAMP + ".pt"
 _SAMPLES_AT_POINT = "data/" + POINT + "/analysis/sample_spaces_" + STAMP + ".pt"
 
 
-# Scan A: <H_0> against the site-parity coefficient. The vacuum rises with alpha while the
-# one-particle state at rest does not, so the curve steps up and then plateaus; ALPHA_REST is
-# picked on that plateau.
+# site-parity alpha scan
 rule alpha_dependency:
     params:
         module_path = MODULE_PATH,
@@ -260,8 +236,7 @@ rule alpha_dependency:
         "scripts/analysis/02_energy_alpha_dependency.ipynb"
 
 
-# Scan B: <H_0> against the momentum coefficient, one grid per mode k. Read the level crossing off
-# this curve; MALPHA_REST_BY_K is set to 3x it. See the tuning loop in each workflow's Snakefile.
+# momentum alpha scan
 rule malpha_dependency:
     params:
         module_path = MODULE_PATH,
@@ -279,11 +254,7 @@ rule malpha_dependency:
         "scripts/analysis/02_energy_malpha_dependency.ipynb"
 
 
-# ==============================================================================================
-# Aggregation
-# ==============================================================================================
-# Weighted average over seeds; statistical error bootstrapped through the averaging, systematic
-# error from a correlated pseudo-bootstrap of the per-seed manifold-error systematics.
+# Model-averaging of energies
 rule model_average_energy:
     params:
         alpha = lambda wc: wc.alpha,
@@ -302,6 +273,7 @@ rule model_average_energy:
         "scripts/analysis/03_energy_modelaveraging.py.ipynb"
 
 
+# Superseeded by Gram-Schmidt
 rule model_clustering:
     params:
         alpha = lambda wc: wc.alpha,
@@ -332,6 +304,7 @@ rule model_clustering:
         "scripts/analysis/03_energy_clustering.py.ipynb"
 
 
+# Gram-Schmidt clustering, can detect degeneracies.
 CLUSTERING_EXHAUSTION_THRESHOLD = globals().get("CLUSTERING_EXHAUSTION_THRESHOLD", 0.95)
 rule model_clustering_gramschmidt:
     params:
@@ -360,13 +333,13 @@ rule model_clustering_gramschmidt:
 
 
 def _state(alpha, malpha, kmom, kind):
-    """Model-averaged energy (or its bootstraps) for one selected state, as a rule-input pattern."""
     sub = {"e": "energy_estimates_modelaveraged",
            "bs": "energy_estimates_modelaveraged_bootstraps"}[kind]
     point = (PARAMS + f"/{alpha}_{malpha}_{kmom}_" + "{n_samples}_{boundary}")
     return "data/" + point + f"/analysis/{sub}/e_" + "{t_stop}_{steps}.npy"
 
 
+# Specrum from model-averaged energies.
 rule spectrum:
     params:
         module_path = MODULE_PATH,
@@ -388,6 +361,7 @@ rule spectrum:
         "scripts/analysis/04_spectrum.py.ipynb"
 
 
+# Unused
 rule spectrum_restframe:
     params:
         module_path = MODULE_PATH,
@@ -409,6 +383,7 @@ rule spectrum_restframe:
         "scripts/analysis/04_spectrum.py.ipynb"
 
 
+# Gram-Schmidt
 def _state_gs(alpha, malpha, kmom, kind):
     sub = {"e": "energy_levels_gs",
            "bs": "energy_levels_gs_bootstraps"}[kind]
@@ -416,6 +391,7 @@ def _state_gs(alpha, malpha, kmom, kind):
     return "data/" + point + f"/analysis/{sub}/e_" + "{t_stop}_{steps}.npy"
 
 
+# Spectrum from Gram-Schmidt clustered energies
 rule spectrum_gs:
     params:
         module_path = MODULE_PATH,
@@ -437,6 +413,7 @@ rule spectrum_gs:
         "scripts/analysis/04_spectrum_gs.py.ipynb"
 
 
+# site-parity alpha scan for publication
 rule alpha_scan_publication:
     params:
         module_path = MODULE_PATH,
@@ -449,6 +426,7 @@ rule alpha_scan_publication:
         "scripts/publication/01_alpha_siteparity_scan.py.ipynb"
 
 
+# momentum alpha scan for publication
 rule momentum_scan_publication:
     params:
         module_path = MODULE_PATH,
@@ -462,6 +440,7 @@ rule momentum_scan_publication:
         "scripts/publication/03_momentum_scan.py.ipynb"
 
 
+# For diagnostics
 rule plot_initial_energy:
     params:
         mplstyle = MPLSTYLE,
@@ -473,6 +452,7 @@ rule plot_initial_energy:
         "scripts/01_initial/02_plot_energy.py.ipynb"
 
 
+# For diagnostics
 rule plot_ite_energy:
     params:
         mplstyle = MPLSTYLE,
