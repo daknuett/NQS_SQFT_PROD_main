@@ -34,7 +34,7 @@ def ortho_excitations(s, vacuum):
 
 
 fig, ax = plt.subplots(figsize=(12, 11))
-plt.suptitle("Spectrum overview: Modified Hamiltonian vs OrthoITE")
+plt.suptitle(snakemake.params.title)
 
 gs_done, ortho_done = False, False
 for i, (label, gs, ortho) in enumerate(zip(labels, gs_spectra, ortho_spectra)):

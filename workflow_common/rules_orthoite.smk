@@ -111,7 +111,7 @@ PURIFY = dict(
     purify_lr = 1e-5,           # low: a higher Adam rate destabilizes the fit on this landscape
     purify_steps = 1000,
 )
-CLUSTERING_EXHAUSTION_THRESHOLD = 0.85
+CLUSTERING_EXHAUSTION_THRESHOLD = 0.80
 
 
 def _gs_targets():
@@ -126,9 +126,30 @@ def _gs_targets():
 
 ORTHO_TARGETS = ORTHO_TARGETS + _gs_targets()
 
-# ------------------------------------------------------------------------------------------------
-# Prepared states -- read out of the 01 sibling's finished runs
-# ------------------------------------------------------------------------------------------------
+# Tower spectrum from the Gram-Schmidt clustered levels (leg A/B/C -> level 1/2/3), the GS analogue
+# of orthoseq_tower. Its JSON feeds the root spectrum_overview_gs.
+TOWER_GS_DIR = PARAMS + f"/orthoseq_tower_gs/{{n_samples}}_{{boundary}}/{RETRAIN}"
+
+
+def _gs_levels(leg):
+    d = PARAMS + f"/orthoseq_{leg}/{{n_samples}}_{{boundary}}/{RETRAIN}"
+    return f"data/{d}/analysis/energy_levels_gs/e_{{t_stop}}_{{steps}}.npy"
+
+
+TOWER_GS_TARGET = [
+    ("data/" + TOWER_GS_DIR + "/results/spectrum_{t_stop}_{steps}.json").format(
+        ndof=NDOF, bare_mass=BARE_MASS_HERE, ainvsquared=AINVSQUARED, lbd=LBD_HERE,
+        model_layout=MODEL_LAYOUT, n_samples=N_SAMPLES, boundary=BOUNDARY,
+        t_stop=ORTHO_T_STOP, steps=ORTHO_STEPS)
+]
+
+ORTHO_TARGETS = ORTHO_TARGETS + TOWER_GS_TARGET
+
+# Tower spectrum from the momentum-split clustered levels (leg A/B/C -> level 1/2/3), the symmetry
+# analogue of orthoseq_tower_gs; the levels come from 07_symmetrize instead of the plain clustering.
+TOWER_SYM_DIR = PARAMS + f"/orthoseq_tower_sym/{{n_samples}}_{{boundary}}/{RETRAIN}"
+
+
 
 rule get_model_prepared_vacuum:
     input:
@@ -356,3 +377,22 @@ rule model_clustering_gramschmidt:
         f"data/{ORTHO_DIR}/analysis/energy_levels_gs_overlaps/e_{{t_stop}}_{{steps}}.npy",
     notebook:
         "scripts/analysis/03_energy_clustering_gramschmidt.py.ipynb"
+
+
+rule tower_spectrum_gs:
+    # The three legs' Gram-Schmidt clustered top levels assembled into one tower JSON (leg A/B/C ->
+    # level 1/2/3), same schema as tower_spectrum, plus a tower plot. Feeds the root spectrum_overview_gs.
+    params:
+        mplstyle = MPLSTYLE,
+        module_path = MODULE_PATH,
+    input:
+        gs_A = _gs_levels("A"),
+        gs_B = _gs_levels("B"),
+        gs_C = _gs_levels("C"),
+    output:
+        plot = f"plots/{TOWER_GS_DIR}/spectrum_{{t_stop}}_{{steps}}.pdf",
+        results = f"data/{TOWER_GS_DIR}/results/spectrum_{{t_stop}}_{{steps}}.json",
+    script:
+        "scripts/04_orthoIte_analysis/05_tower_spectrum_gs.py"
+
+
