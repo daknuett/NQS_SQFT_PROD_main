@@ -14,7 +14,7 @@ ENVELOPE_INIT = 0.1
 N_SAMPLES = 500
 BOUNDARY = 10.0
 
-SEEDS = [2, 3, 4, 5]
+SEEDS = [2, 3, 5]
 
 # The sibling spectrum workflow whose vacuum and warm-up are reused, and the run stamps that name
 # those checkpoints there.

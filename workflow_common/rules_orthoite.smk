@@ -11,20 +11,23 @@ wildcard_constraints:
     retrain_every = r"\d+",
     retrain_lr = r"[0-9.e-]+",
     retrain_steps = r"\d+",
+    retrain_start = r"[0-9.]+",
 
 
 # Fixed values for the ortho ITE.
-ORTHO_T_STOP = 30.0
-ORTHO_STEPS = 1500
+ORTHO_T_STOP = 20.0
+ORTHO_STEPS = 1000
 ORTHO_RUN = f"{ORTHO_T_STOP}_{ORTHO_STEPS}"
-RETRAIN = "10_1e-04_10"                  # {retrain_every}_{retrain_lr}_{retrain_steps}: the alpha->0 re-fit
+# {retrain_every}_{retrain_lr}_{retrain_steps}_{retrain_start}: the alpha->0 re-fit, held off until
+# tau = retrain_start (phase 1 evolves with no re-fit, phase 2 re-fits from there on).
+RETRAIN = "10_1e-06_2_0.0"   # re-fit every 10 steps, lr 1e-6, 2 steps, from tau = 0
 N_VAC_SPACES = 80
 N_VAC_WALKERS = 8000
-N_ORTHO_SAMPLES = 64000
+N_ORTHO_SAMPLES = 8000
 LEGS = ["A", "B", "C"]                    # 2-, 3-, 4-state towers
 
 # Path fragments (PARAMS and STAMP come from config.smk).
-ORTHO_DIR = PARAMS + "/orthoseq_{prepared}/{n_samples}_{boundary}/{retrain_every}_{retrain_lr}_{retrain_steps}"
+ORTHO_DIR = PARAMS + "/orthoseq_{prepared}/{n_samples}_{boundary}/{retrain_every}_{retrain_lr}_{retrain_steps}_{retrain_start}"
 VAC = PARAMS + f"/vacuum_sample_spaces/{{n_samples}}_{{boundary}}/spaces_{N_VAC_SPACES}x{N_VAC_WALKERS}_{{seed}}.pt"
 
 # Reused from the 01 sibling: the vacuum (unselected main ITE) and the unselected warm-up.
@@ -52,18 +55,21 @@ OITE_HYPER_PARAMETERS = dict(
     svd_cut = 1e-5,
     regulator = 1e-4,
     save_every_t = 0.5,
-    esubtract_dampening = 0.1,
+    esubtract_dampening = 0.1,               # part of the ITE (e_subtract norm-keeping) -- NOT a retraining term
     n_ortho_samples = N_ORTHO_SAMPLES,
+    retrain_norm_penalty = 1.0,              # re-fit norm cost -- ENABLED; ratio to shape cost at start of each re-fit
+    retrain_norm_mode = "target",            # re-fit norm variant: "target" preserves norm (no reference); "reference" is the fixed anchor
 )
 
 
-def _ortho(template, leg):
+def _ortho(template, leg, retrain=RETRAIN):
     """`template` with this workflow's fixed values filled in, once per seed, for one leg."""
-    re_every, re_lr, re_steps = RETRAIN.split("_")
+    re_every, re_lr, re_steps, re_start = retrain.split("_")
     return [template.format(ndof=NDOF, bare_mass=BARE_MASS_HERE, ainvsquared=AINVSQUARED,
                             lbd=LBD_HERE, model_layout=MODEL_LAYOUT, prepared=leg,
                             n_samples=N_SAMPLES, boundary=BOUNDARY,
                             retrain_every=re_every, retrain_lr=re_lr, retrain_steps=re_steps,
+                            retrain_start=re_start,
                             t_stop=ORTHO_T_STOP, steps=ORTHO_STEPS, seed=seed)
             for seed in SEEDS]
 
@@ -75,6 +81,50 @@ ORTHO_TARGETS = (
          for p in _ortho("plots/" + ORTHO_DIR + "/analysis/energy_finalE/e_{t_stop}_{steps}_{seed}.pdf", leg)]
 )
 
+
+# Tower spectrum: the three legs' finalE energies (levels 1, 2, 3), the seeds model-averaged, on one
+# figure. Fixed to the RETRAIN config, so no retrain wildcards here.
+TOWER_DIR = PARAMS + f"/orthoseq_tower/{{n_samples}}_{{boundary}}/{RETRAIN}"
+
+
+def _finalE(leg, kind):
+    """The per-seed finalE files of one leg (list, seed order)."""
+    sub = {"e": "energy_estimates_finalE", "bs": "energy_bootstraps_finalE"}[kind]
+    d = PARAMS + f"/orthoseq_{leg}/{{n_samples}}_{{boundary}}/{RETRAIN}"
+    return [f"data/{d}/analysis/{sub}/e_{{t_stop}}_{{steps}}_{seed}.npy" for seed in SEEDS]
+
+
+TOWER_TARGETS = [
+    ("plots/" + TOWER_DIR + "/spectrum_{t_stop}_{steps}.pdf").format(
+        ndof=NDOF, bare_mass=BARE_MASS_HERE, ainvsquared=AINVSQUARED, lbd=LBD_HERE,
+        model_layout=MODEL_LAYOUT, n_samples=N_SAMPLES, boundary=BOUNDARY,
+        t_stop=ORTHO_T_STOP, steps=ORTHO_STEPS)
+]
+
+ORTHO_TARGETS = ORTHO_TARGETS + TOWER_TARGETS
+
+# Gram-Schmidt clustering, per leg: each seed's orthogonalized top state is purified (re-fit to a
+# plain single-state model) so the seeds can be clustered into levels + degeneracy exactly like the
+# 01_0X spectrum runs. The clustering reuses the shared analysis notebook unchanged.
+PURIFY = dict(
+    n_purify_samples = 8000,    # many samples: the fit must not chase a small-sample artefact
+    purify_lr = 1e-5,           # low: a higher Adam rate destabilizes the fit on this landscape
+    purify_steps = 1000,
+)
+CLUSTERING_EXHAUSTION_THRESHOLD = 0.85
+
+
+def _gs_targets():
+    re_every, re_lr, re_steps, re_start = RETRAIN.split("_")
+    return [("plots/" + ORTHO_DIR + "/analysis/energy_levels_gs/e_{t_stop}_{steps}.pdf").format(
+                ndof=NDOF, bare_mass=BARE_MASS_HERE, ainvsquared=AINVSQUARED, lbd=LBD_HERE,
+                model_layout=MODEL_LAYOUT, prepared=leg, n_samples=N_SAMPLES, boundary=BOUNDARY,
+                retrain_every=re_every, retrain_lr=re_lr, retrain_steps=re_steps,
+                retrain_start=re_start, t_stop=ORTHO_T_STOP, steps=ORTHO_STEPS)
+            for leg in LEGS]
+
+
+ORTHO_TARGETS = ORTHO_TARGETS + _gs_targets()
 
 # ------------------------------------------------------------------------------------------------
 # Prepared states -- read out of the 01 sibling's finished runs
@@ -241,3 +291,68 @@ rule analysis_energy_extract_finalE:
         f"data/{ORTHO_DIR}/analysis/energy_bootstraps_finalE/e_{{t_stop}}_{{steps}}_{{seed}}.npy",
     notebook:
         "scripts/04_orthoIte_analysis/02_C_energy_extraction_finalE.ipynb"
+
+
+rule tower_spectrum:
+    # The three legs' finalE energies, seeds model-averaged, plotted as one tower.
+    params:
+        module_path = MODULE_PATH,
+        mplstyle = MPLSTYLE,
+    input:
+        est_A = _finalE("A", "e"),
+        est_B = _finalE("B", "e"),
+        est_C = _finalE("C", "e"),
+        bs_A = _finalE("A", "bs"),
+        bs_B = _finalE("B", "bs"),
+        bs_C = _finalE("C", "bs"),
+    output:
+        plot = f"plots/{TOWER_DIR}/spectrum_{{t_stop}}_{{steps}}.pdf",
+        results = f"data/{TOWER_DIR}/results/spectrum_{{t_stop}}_{{steps}}.json",
+        gap = f"data/{TOWER_DIR}/analysis/spectrum_{{t_stop}}_{{steps}}.npy",
+        gap_bootstraps = f"data/{TOWER_DIR}/analysis/spectrum_bootstraps_{{t_stop}}_{{steps}}.npy",
+    script:
+        "scripts/04_orthoIte_analysis/03_tower_spectrum.py"
+
+
+rule purify_state:
+    # Re-fit one seed's orthogonalized top state to a plain single-state model (alpha absorbed), over
+    # many frozen-vacuum samples. The ITE re-fit's shape cost, run to convergence.
+    params:
+        module_path = MODULE_PATH,
+        **ansatz_params(),
+        n_purify_samples = PURIFY["n_purify_samples"],
+        purify_lr = PURIFY["purify_lr"],
+        purify_steps = PURIFY["purify_steps"],
+    input:
+        f"data/{ORTHO_DIR}/models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
+        f"data/{VAC}",
+    output:
+        f"data/{ORTHO_DIR}/analysis/purified_models/model_{{t_stop}}_{{steps}}_{{seed}}.pt",
+    script:
+        "scripts/04_orthoIte_analysis/04_purify.py"
+
+
+rule model_clustering_gramschmidt:
+    # The purified seeds of one leg, orthonormalized and clustered into levels + degeneracy. Reuses
+    # the 01_0X spectrum notebook unchanged: after purification a seed is an ordinary single state.
+    params:
+        module_path = MODULE_PATH,
+        mplstyle = MPLSTYLE,
+        seeds = SEEDS,
+        exhaustion_threshold = CLUSTERING_EXHAUSTION_THRESHOLD,
+        **ansatz_params(),
+    input:
+        models = expand("data/" + ORTHO_DIR.replace("{", "{{").replace("}", "}}")
+               + "/analysis/purified_models/model_{{t_stop}}_{{steps}}_{seed}.pt", seed=SEEDS),
+        samples = expand("data/" + ORTHO_DIR.replace("{", "{{").replace("}", "}}")
+               + "/analysis/sample_spaces_{{t_stop}}_{{steps}}_{seed}.pt", seed=SEEDS),
+    output:
+        f"plots/{ORTHO_DIR}/analysis/energy_levels_gs/e_{{t_stop}}_{{steps}}.pdf",
+        # (n_levels, 4): energy, statistical error, systematic, degeneracy
+        f"data/{ORTHO_DIR}/analysis/energy_levels_gs/e_{{t_stop}}_{{steps}}.npy",
+        # (n_levels, 2, n_bootstrap): statistical bootstrap, systematic pseudo-bootstrap
+        f"data/{ORTHO_DIR}/analysis/energy_levels_gs_bootstraps/e_{{t_stop}}_{{steps}}.npy",
+        # (n_seeds, n_levels): overlap of each seed with each level
+        f"data/{ORTHO_DIR}/analysis/energy_levels_gs_overlaps/e_{{t_stop}}_{{steps}}.npy",
+    notebook:
+        "scripts/analysis/03_energy_clustering_gramschmidt.py.ipynb"

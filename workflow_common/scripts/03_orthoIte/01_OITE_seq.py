@@ -1,14 +1,3 @@
-"""Sequential ortho ITE: the lower states of the tower are frozen, the highest is evolved.
-
-Each step: take the next sample space drawn from |phi_0|^2 (the frozen vacuum), re-orthogonalize
-(`gram_schmidt` recomputes the alpha coefficients under that measure), take one imaginary-time Euler
-step on the highest state's parameters, and optionally re-fit it towards its orthogonalized target.
-
-The samples are NOT drawn here. phi_0 is frozen, so the sampling density never changes over a run
-and does not depend on the leg, on tau or on the seed's trajectory -- `rule generate_samples_vac`
-draws them once and every run reads the same pool.
-"""
-
 import torch
 import numpy as np
 import copy
@@ -54,6 +43,7 @@ boundary = float(snakemake.wildcards.boundary)
 retrain_every = int(snakemake.wildcards.retrain_every)
 retrain_lr = float(snakemake.wildcards.retrain_lr)
 retrain_steps = int(snakemake.wildcards.retrain_steps)
+retrain_start = float(snakemake.wildcards.retrain_start)
 
 sampling_shape = (n_samples, ndof)
 
@@ -69,27 +59,36 @@ om.load_state_dict(copy.deepcopy(prepared[-1][1]))
 tl = TimingLogger(f"OITE {mdl_str}")
 
 
-def loss(sample_space, psi_1, psi_2):
-    raw_loss = (torch.abs(psi_1(sample_space) - psi_2(sample_space))**2).sum()
-    return raw_loss
+retrain_norm_penalty = snakemake.params.retrain_norm_penalty
+retrain_norm_mode = snakemake.params.retrain_norm_mode
 
 
-# One pool of |phi_0|^2 spaces serves both consumers: the ITE re-draws its walkers from it every
-# step, and the Gram-Schmidt takes a frozen slice of it.
+def loss_terms(sample_space, sample_prob, psi_new, psi_target, norm_ref_fixed):
+    # The two re-fit costs, returned separately so the caller can balance them. Both live on the same
+    # samples. shape: unweighted Born L2 towards the orthogonalized target. norm_raw: the flat-norm-fixing
+    # term, two variants (retrain_norm_mode):
+    #   "target"    -- pin psi_new's flat norm to the target's own CURRENT flat norm on sample_space.
+    #                  Self-referential, no anchor: follows any drift instead of opposing it.
+    #   "reference" -- pin psi_new's flat norm to a FIXED reference norm (the initial |Psi|^2 on the same
+    #                  |phi_0|^2 measure). A restoring force towards the starting amplitude.
+    shape = (torch.abs(psi_new(sample_space) - psi_target(sample_space))**2).sum()
+    n_new = state_norm(sample_space, psi_new, sample_prob).real
+    if retrain_norm_mode == "reference":
+        n_target = norm_ref_fixed
+    else:
+        with torch.no_grad():
+            n_target = state_norm(sample_space, psi_target, sample_prob).real
+    return shape, (n_new / n_target - 1.0)**2
+
+
 pool = torch.load(snakemake.input[1], weights_only=True)
 vac_samples = pool["samples"].reshape(-1, ndof)
 vac_probability = pool["probability"].reshape(-1)
 acceptance_rates = pool["acceptance_rates"].numpy()
 
-# The APNL reference measure. Any slice of the pool will do -- it is all |phi_0|^2 -- but it has to
-# stay the same one for the whole run, since only the RATIO norm_ref/norm_here is meaningful.
 sample_space_ref, probability_ref = pool["samples"][-1], pool["probability"][-1]
 prob_ref = lambda _: 1 / probability_ref / probability_ref.shape[0]
 
-# Orthogonalization sample space. alpha is estimated from <phi_i|Psi_j>/<Psi_j|Psi_j>, and those
-# integrals are heavy-tailed on {n_samples} points. phi_0 is frozen, so a larger set is drawn once
-# here and reused every step. The ITE's own sample is appended each step so that the highest state
-# comes out orthogonal ON the sample the TDVP force is built from, not only on average.
 ortho_space = vac_samples[:n_ortho_samples]
 ortho_probability = vac_probability[:n_ortho_samples]
 if n_ortho_samples > 0:
@@ -110,10 +109,12 @@ gs_space_ref, gs_prob_ref = ortho_sample(sample_space_ref, probability_ref)
 om.gram_schmidt(gs_space_ref, gs_prob_ref, sm_is_ortho=False)
 
 norm_ref = np.zeros(om.N)
+norm_ref_fixed = np.zeros(om.N)
 e_subtracts = np.zeros(om.N)
 with torch.no_grad():
     for k, model in enumerate([*om.submodels(), om]):
         norm_ref[k] = state_norm(sample_space_ref, model, prob_ref).item()
+        norm_ref_fixed[k] = state_norm(gs_space_ref, model, gs_prob_ref).item()
         e_subtracts[k] = (operator_expect(sample_space_ref, model, lambda sps, psi: H(sps, psi, bare_mass, ainvsquared, lbd), prob_ref)
                                / state_norm(sample_space_ref, model, prob_ref)).to("cpu").numpy()
 
@@ -130,8 +131,6 @@ alpha_log = np.zeros((steps, om.N, om.N))
 
 tl.start()
 for i in range(steps):
-    # Re-draw this step's walkers from the pool. They are iid under |phi_0|^2, so a fresh
-    # subsample is a fresh sample from that density -- no Markov chain has to be run here.
     idx = torch.randint(0, vac_samples.shape[0], (n_samples,))
     sample_space, probability = vac_samples[idx], vac_probability[idx]
     sample_spaces.append(np.copy(sample_space.to("cpu").numpy()))
@@ -166,7 +165,7 @@ for i in range(steps):
                                    / state_norm(sample_space, model, prob)).to("cpu").numpy()
             e_subtracts[k] = energies[i, k, 0]
 
-        if k > 0 and i % retrain_every == 0 and i != 0:
+        if k > 0 and i % retrain_every == 0 and i != 0 and i * delta >= retrain_start:
             # Re-fit the evolving network towards its orthogonalized target.
             model_train = copy.deepcopy(model.models[-1])
             opt = torch.optim.Adam(model_train.parameters(), retrain_lr)
@@ -175,8 +174,18 @@ for i in range(steps):
                 with torch.no_grad():
                     return mdl(sps)
 
+            # Balance the two costs to be equal size at the start of this re-fit. The norm penalty is then
+            # self-scaling: when alpha is large the shape cost is large and the norm term is matched to it
+            # (real purification); when alpha is already ~0 the shape cost is ~0 so the norm term is scaled
+            # down with it and cannot reshape phi to hit the norm target -- which is what re-introduced
+            # vacuum overlap under a fixed absolute weight.
+            with torch.no_grad():
+                shape0, norm0 = loss_terms(gs_space, gs_prob, model_train, lambda sps: psi2(model, sps), norm_ref_fixed[k])
+                norm_weight = retrain_norm_penalty * shape0 / (norm0 + 1e-12)
+
             for j in range(retrain_steps):
-                c = loss(gs_space, model_train, lambda sps: psi2(model, sps))
+                shape, norm_raw = loss_terms(gs_space, gs_prob, model_train, lambda sps: psi2(model, sps), norm_ref_fixed[k])
+                c = shape + norm_weight * norm_raw
                 opt.zero_grad()
                 c.backward()
                 opt.step()
