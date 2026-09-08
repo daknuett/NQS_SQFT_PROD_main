@@ -1,6 +1,3 @@
-# Weakly interacting theory (lbd = 0.1).
-# Most of the workflow is shared, only some configuration is here locally.
-
 include: "../workflow_common/config.smk"
 
 NDOF = 8

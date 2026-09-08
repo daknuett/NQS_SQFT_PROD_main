@@ -1,9 +1,5 @@
 import os
 
-# Shared machine: cap the thread pools before numpy/torch are imported (see CLAUDE.md).
-os.environ.setdefault("OMP_NUM_THREADS", "1")
-os.environ.setdefault("MKL_NUM_THREADS", "1")
-
 import torch
 import numpy as np
 import copy
