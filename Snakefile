@@ -93,6 +93,10 @@ rule spectrum_overview:
         module_path = os.path.abspath("lib"),
         labels = ["free", "weak", "strong"],
         title = "Spectrum overview: Modified Hamiltonian vs OrthoITE",
+        ndof = NDOF,
+        ainvsquared = AINVSQUARED,
+        bare_masses = [BARE_MASS, BARE_MASS, BARE_MASS_STRONG],
+        lbds = [LBD_FREE, LBD_WEAK, LBD_STRONG],
     input:
         gs = GS_SPECTRA,
         ortho = [
@@ -115,6 +119,10 @@ rule spectrum_overview_gs:
         module_path = os.path.abspath("lib"),
         labels = ["free", "weak", "strong"],
         title = "Spectrum overview (Gram-Schmidt): Modified Hamiltonian vs OrthoITE",
+        ndof = NDOF,
+        ainvsquared = AINVSQUARED,
+        bare_masses = [BARE_MASS, BARE_MASS, BARE_MASS_STRONG],
+        lbds = [LBD_FREE, LBD_WEAK, LBD_STRONG],
     input:
         gs = GS_SPECTRA,
         ortho = [

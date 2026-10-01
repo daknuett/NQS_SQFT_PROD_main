@@ -61,28 +61,49 @@ ax.legend(loc="best")
 plt.savefig(snakemake.output.plot)
 
 
-rows = []
-for label, gs, ortho in zip(labels, gs_spectra, ortho_spectra):
+# One row per level, one column group per theory: NQS, analytic (free theory only), HMC.
+# The HMC cells are left blank until the HMC results exist.
+ndof, ainvsquared = snakemake.params.ndof, snakemake.params.ainvsquared
+bare_masses, lbds = list(snakemake.params.bare_masses), list(snakemake.params.lbds)
+has_analytic = [lbd == 0.0 and m > 0.0 for m, lbd in zip(bare_masses, lbds)]
+omega_k = lambda m, k: np.sqrt(m + 4 * ainvsquared * np.sin(np.pi * k / ndof) ** 2)
+
+levels = [("Unmodified Hamiltonian", r"$\tilde{E}_\Omega$")]
+levels += [("Modified Hamiltonian" if i == 0 else "", name)
+           for i, (name, _, _, _) in enumerate(gs_excitations(gs_spectra[0], skip_extra=True))]
+levels += [("OrthoITE" if i == 0 else "", name)
+           for i, (name, _, _, _) in enumerate(ortho_excitations(ortho_spectra[0], 0.0))]
+
+cells = [[] for _ in levels]
+for gs, ortho, m, analytic in zip(gs_spectra, ortho_spectra, bare_masses, has_analytic):
     vac = gs["states"]["vacuum"]
-    rows.append(f"{label} & Unmodified Hamiltonian & $\\tilde{{E}}_\\Omega$ & $"
-                + error_format_symmetricsystematic(vac["E"], vac["err_stat"], vac["err_sys"]) + r"$ \\")
-    label = ""
-    lbl = "Modified Hamiltonian"
-    for name, e, stat, sys in gs_excitations(gs, skip_extra=True):
-        rows.append(f"{label} & {lbl} & {name} & $"
-                    + error_format_symmetricsystematic(e, stat, sys) + r"$ \\")
-        lbl = ""
-    lbl = "OrthoITE"
-    for name, e, stat, sys in ortho_excitations(ortho, vac["E"]):
-        rows.append(f"{label} & {lbl} & {name} & $"
-                    + error_format_symmetricsystematic(e, stat, sys) + r"$ \\")
-        lbl = ""
-    rows.append("\\hline")
+    nqs = [(r"$\tilde{E}_\Omega$", vac["E"], vac["err_stat"], vac["err_sys"])]
+    nqs += gs_excitations(gs, skip_extra=True) + ortho_excitations(ortho, vac["E"])
+    assert [name for name, _, _, _ in nqs] == [name for _, name in levels]
+    if analytic:
+        # Free theory: level E_n of the OrthoITE tower is the n-particle-at-rest state n * omega_0.
+        exact = {r"$\tilde{E}_\Omega$": 0.5 * sum(omega_k(m, k) for k in range(ndof))}
+        exact |= {f"$k={k}$": omega_k(m, k) for k in range(ndof)}
+        exact |= {f"$E_{n}$": n * omega_k(m, 0) for n in range(1, 10)}
+    for i, (name, e, stat, sys) in enumerate(nqs):
+        cells[i].append("$" + error_format_symmetricsystematic(e, stat, sys) + "$")
+        if analytic:
+            cells[i].append(f"${exact[name]:.5f}$")
+        cells[i].append("--" if i == 0 else "")
+
+rows = [" & ".join([method, name] + c) + r" \\" for (method, name), c in zip(levels, cells)]
+header_theory = " & ".join(["$aE$", ""] + [f"\\multicolumn{{{3 if a else 2}}}{{c}}{{{label}}}"
+                                            for label, a in zip(labels, has_analytic)]) + r" \\"
+header_method = " & ".join(["method", "level"] + [c for a in has_analytic
+                                                  for c in (["NQS", "analytic", "HMC"] if a
+                                                            else ["NQS", "HMC"])]) + r" \\"
+n_cols = 2 + sum(3 if a else 2 for a in has_analytic)
 
 with open(snakemake.output.table, "w") as fp:
-    fp.write(r"\begin{tabular}{llcc}" + "\n")
+    fp.write(r"\begin{tabular}{ll" + "c" * (n_cols - 2) + "}\n")
     fp.write("\\hline\n")
-    fp.write(r"theory & method & level & $aE$ \\" + "\n")
+    fp.write(header_theory + "\n")
+    fp.write(header_method + "\n")
     fp.write("\\hline\n")
     fp.write("\n".join(rows) + "\n")
     fp.write("\\hline\n")
