@@ -134,4 +134,4 @@ rule spectrum_overview_gs:
         plot = "plots_publication/spectrum_overview_gs.pdf",
         table = "data_publication/spectrum_overview_gs.tex",
     script:
-        "scripts/spectrum_overview.py"
+        "scripts/spectrum_overview_gs.py"

@@ -131,9 +131,17 @@ ORTHO_TARGETS = ORTHO_TARGETS + _gs_targets()
 TOWER_GS_DIR = PARAMS + f"/orthoseq_tower_gs/{{n_samples}}_{{boundary}}/{RETRAIN}"
 
 
-def _gs_levels(leg):
+def _gs_levels(leg, kind):
+    sub = {"e": "energy_levels_gs", "bs": "energy_levels_gs_bootstraps"}[kind]
     d = PARAMS + f"/orthoseq_{leg}/{{n_samples}}_{{boundary}}/{RETRAIN}"
-    return f"data/{d}/analysis/energy_levels_gs/e_{{t_stop}}_{{steps}}.npy"
+    return f"data/{d}/analysis/{sub}/e_{{t_stop}}_{{steps}}.npy"
+
+
+def _gs_vacuum_up(kind):
+    """The upstream vacuum's clustered energy: the state the legs' towers are built on."""
+    sub = {"e": "energy_levels_gs", "bs": "energy_levels_gs_bootstraps"}[kind]
+    return (f"{UPSTREAM}/data/{PARAMS}/0.0_0.0_0_{{n_samples}}_{{boundary}}"
+            f"/analysis/{sub}/e_{MAIN_T_STOP}_{MAIN_STEPS}.npy")
 
 
 TOWER_GS_TARGET = [
@@ -380,19 +388,22 @@ rule model_clustering_gramschmidt:
 
 
 rule tower_spectrum_gs:
-    # The three legs' Gram-Schmidt clustered top levels assembled into one tower JSON (leg A/B/C ->
-    # level 1/2/3), same schema as tower_spectrum, plus a tower plot. Feeds the root spectrum_overview_gs.
+    # The three legs' Gram-Schmidt clustered levels (leg A/B/C -> level 1/2/3) against the upstream
+    # vacuum, same schema as spectrum_gs. Feeds the root spectrum_overview_gs.
     params:
         mplstyle = MPLSTYLE,
         module_path = MODULE_PATH,
     input:
-        gs_A = _gs_levels("A"),
-        gs_B = _gs_levels("B"),
-        gs_C = _gs_levels("C"),
+        e_vacuum = _gs_vacuum_up("e"),
+        bs_vacuum = _gs_vacuum_up("bs"),
+        e_legs = [_gs_levels(leg, "e") for leg in LEGS],
+        bs_legs = [_gs_levels(leg, "bs") for leg in LEGS],
     output:
         plot = f"plots/{TOWER_GS_DIR}/spectrum_{{t_stop}}_{{steps}}.pdf",
         results = f"data/{TOWER_GS_DIR}/results/spectrum_{{t_stop}}_{{steps}}.json",
-    script:
-        "scripts/04_orthoIte_analysis/05_tower_spectrum_gs.py"
+        gap = f"data/{TOWER_GS_DIR}/analysis/spectrum_{{t_stop}}_{{steps}}.npy",
+        gap_bootstraps = f"data/{TOWER_GS_DIR}/analysis/spectrum_bootstraps_{{t_stop}}_{{steps}}.npy",
+    notebook:
+        "scripts/04_orthoIte_analysis/05_tower_spectrum_gs.py.ipynb"
 
 
